@@ -1,13 +1,31 @@
 name: Build Miditation
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: ['**']
+    tags: ['v*.*']
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: swift --version
+      - run: swift test
+      - run: swift run -c release Render
+      - run: python3 scripts/check_midi.py
   macos:
     runs-on: macos-15
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - run: swift --version
       - run: swift build && swift test
       - run: ./scripts/package.sh
@@ -27,5 +45,30 @@ jobs:
           "$RUNNER_TEMP/launch/Miditation.app/Contents/MacOS/Miditation" &
           pid=$!
           sleep 6
+          test -s "$RUNNER_TEMP/launch/Miditation.app/Contents/Resources/Miditation.icns"
           kill -0 "$pid"
           kill -TERM "$pid"
+
+  release:
+    needs: [macos, linux]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Miditation-macOS
+      - name: Publish app and demo patches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          zip -qr Miditation-Demos.zip Demos
+          shasum -a 256 Miditation-macOS.zip Miditation-Demos.zip > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "Miditation ${GITHUB_REF_NAME#v}" \
+            --notes "Download **Miditation-macOS.zip** for macOS 14 or newer (Apple Silicon and Intel). The app is ad-hoc signed and has no Apple notarization. See the [setup guide](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/README.md#run-on-a-mac) for first launch and MIDI routing.
+
+          **Miditation-Demos.zip** contains seven JSON patches and their MIDI exports." \
+            Miditation-macOS.zip Miditation-Demos.zip SHA256SUMS

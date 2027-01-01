@@ -2,7 +2,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 app=dist/Miditation.app
-mkdir -p "$app/Contents/MacOS"
+version=0.1.0
+if [[ ${GITHUB_REF_TYPE:-} == tag ]]; then
+  [[ $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "Expected vX.Y or vX.Y.Z"; exit 1; }
+  version=${GITHUB_REF_NAME#v}
+  if [[ $version != *.*.* ]]; then version+=.0; fi
+fi
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+bash scripts/icon.sh "$app/Contents/Resources/Miditation.icns"
+cp LICENSE "$app/Contents/Resources/LICENSE"
 for arch in arm64 x86_64; do
   swift build -c release --product Miditation --arch "$arch"
   bin=$(swift build --show-bin-path -c release --arch "$arch")
@@ -10,7 +18,7 @@ for arch in arm64 x86_64; do
 done
 lipo -create dist/Miditation-arm64 dist/Miditation-x86_64 -output "$app/Contents/MacOS/Miditation"
 lipo "$app/Contents/MacOS/Miditation" -verify_arch arm64 x86_64
-cat > "$app/Contents/Info.plist" <<'PLIST'
+cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -18,8 +26,9 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>Miditation</string>
 <key>CFBundleIdentifier</key><string>io.miditation.studio</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>1</string>
-<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleIconFile</key><string>Miditation.icns</string>
+<key>CFBundleVersion</key><string>${GITHUB_RUN_NUMBER:-1}</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

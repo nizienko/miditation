@@ -1,12 +1,23 @@
+<img src="Assets/Miditation.png" width="112" alt="Miditation icon">
+
 # miditation
 
 A native macOS patch editor for generating MIDI in real time. The first instrument profile targets the blue Korg electribe 2 Synth. The app produces MIDI only. Listen through the connected instrument or route to a DAW with an IAC bus.
 
+## Platform support
+
+| Platform | What you can run |
+| --- | --- |
+| macOS 14+ (Apple Silicon and Intel) | Full editor, live Core MIDI output and offline MIDI export. One universal app covers both architectures. |
+| Linux | MusicEngine, PatchKit and the Render command-line tool for offline demo export. No graphical editor or live MIDI output. |
+
+GitHub Actions tests the Swift package and checks exported MIDI files on macOS and Ubuntu. Only the macOS workflow packages a desktop app. Windows is untested.
+
 ## Run on a Mac
 
-Use macOS 14 or newer and Xcode 15 or newer with its command line tools. No third-party Swift packages are needed.
+To build from source, install Xcode 15 or newer with its command line tools. No third-party Swift packages are needed.
 
-- From a successful GitHub Actions run, download **Miditation-macOS**, extract the artifact and open the enclosed **Miditation-macOS.zip**. The app is a universal, ad-hoc signed test build. It has no Developer ID signature or Apple notarization. Gatekeeper may require approval in System Settings → Privacy & Security. Only approve builds you trust.
+- Download [Miditation-macOS.zip](https://github.com/nizienko/miditation/releases/latest/download/Miditation-macOS.zip) from the [latest release](https://github.com/nizienko/miditation/releases/latest), unzip it and open Miditation.app. The app is a universal, ad-hoc signed test build. It has no Developer ID signature or Apple notarization. Gatekeeper may require approval in System Settings → Privacy & Security. Only approve builds you trust.
 - From source, run `bash "Build Miditation.command"` in the project directory. This runs the tests, packages both architectures and reveals **dist/Miditation.app** in Finder. For development, open Package.swift in Xcode and choose the Miditation scheme, or run `swift run Miditation`.
 
 ## First patch
@@ -83,6 +94,14 @@ swift run -c release Render
 python3 scripts/check_midi.py
 ```
 
-On Linux the package builds MusicEngine, Render and tests. The SwiftUI executable and Core MIDI adapter require the Apple SDK. Render writes seven JSON patches and 16-bar MIDI files to dist/Demos. The independent Python reader verifies track sizes, timing, note pairing and channel routing.
+Render writes seven JSON patches and 16-bar MIDI files to dist/Demos. The independent Python reader verifies track sizes, timing, note pairing and channel routing.
 
 See [hardware setup and acceptance](docs/Electribe.md), [architecture](docs/Architecture.md) and [implementation plan](docs/superpowers/plans/2027-01-01-miditation.md).
+
+## Releases
+
+Pushing a tag like `v0.1` or `v0.1.1` publishes the universal macOS app, demo patches with MIDI exports and SHA-256 checksums after both CI jobs pass.
+
+## License
+
+[MIT](LICENSE)
