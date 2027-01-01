@@ -60,6 +60,10 @@ struct Scheduler {
     }
     return off
   }
+  mutating func cancelNotes(where matches: (Message) -> Bool) -> [Message] {
+    for tick in Array(pending.keys) { pending[tick]?.removeAll(where: matches) }
+    return release(where: matches)
+  }
   mutating func process(_ input: [Message], at tick: Int) -> [Message] {
     var due = pending.removeValue(forKey: tick) ?? []
     for m in input {

@@ -3,17 +3,18 @@ import PatchKit
 import SwiftUI
 
 struct Patch: View {
-  @ObservedObject var s: Studio
+  @Bindable var s: Studio
 
   var body: some View {
     let layout = s.layout
     let target = s.wire.flatMap { cable in s.pointer.flatMap { layout.target(at: $0, for: cable) } }
     GeometryReader { geo in
       ZStack(alignment: .topLeading) {
-        background(layout, target)
+        GridDots(zoom: s.zoom, pan: s.pan)
+        Cables(s: s, layout: layout, target: target)
         ForEach(s.project.nodes) { n in
           let rect = layout.frame(n.id)
-          card(n, target)
+          Card(s: s, n: n, target: target?.node == n.id ? target : nil)
             .scaleEffect(s.zoom)
             .position(x: rect.midX, y: rect.midY)
             .zIndex(s.selected == n.id ? 2 : 1)
@@ -29,7 +30,10 @@ struct Patch: View {
       .overlay(alignment: .bottomTrailing) {
         if let cable = s.wire { hint(cable, target).allowsHitTesting(false) }
       }
-      .onDisappear { s.cancelCable() }
+      .onDisappear {
+        s.cancelCable()
+        s.dragOffset = .zero
+      }
     }
   }
 
@@ -69,50 +73,6 @@ struct Patch: View {
     ).padding(12)
   }
 
-  private func curve(_ start: CGPoint, _ end: CGPoint) -> Path {
-    let d = max(38, abs(end.x - start.x) * 0.46)
-    var path = Path()
-    path.move(to: start)
-    path.addCurve(
-      to: end, control1: CGPoint(x: start.x + d, y: start.y),
-      control2: CGPoint(x: end.x - d, y: end.y))
-    return path
-  }
-
-  private func background(_ layout: PatchLayout, _ target: Jack?) -> some View {
-    Canvas { ctx, size in
-      let grid = 24 * s.zoom
-      var dots = Path()
-      for x in stride(
-        from: s.pan.width.truncatingRemainder(dividingBy: grid), to: size.width, by: grid)
-      {
-        for y in stride(
-          from: s.pan.height.truncatingRemainder(dividingBy: grid), to: size.height, by: grid)
-        {
-          dots.addEllipse(in: CGRect(x: x, y: y, width: 1.6, height: 1.6))
-        }
-      }
-      ctx.fill(dots, with: .color(.white.opacity(0.13)))
-      let old = target.flatMap { s.wire?.replacing($0, in: s.project) }
-      for e in s.project.edges {
-        let start = layout.point(Jack(e.from, e.port, .output))
-        let end = layout.point(Jack(e.to, e.port, .input))
-        let path = curve(start, end)
-        let active = s.playing && s.live.tick - (s.live.activity[e.from] ?? -100) < 14
-        let focus = s.wire?.origin ?? s.hover
-        let related = focus?.touches(e) ?? (e.from == s.selected || e.to == s.selected)
-        let alpha = related ? 0.94 : (focus == nil ? (active ? 0.72 : 0.42) : 0.16)
-        if old == e {
-          ctx.stroke(path, with: .color(.orange), style: StrokeStyle(lineWidth: 2, dash: [4, 5]))
-        } else {
-          ctx.stroke(
-            path, with: .color(tintFor(e.port).opacity(alpha)),
-            lineWidth: related ? 3 : (active ? 2.4 : 1.6))
-        }
-      }
-    }
-  }
-
   private func preview(_ layout: PatchLayout, _ cable: Cable, _ pointer: CGPoint, _ target: Jack?)
     -> some View
   {
@@ -130,8 +90,90 @@ struct Patch: View {
     }.allowsHitTesting(false)
   }
 
-  private func card(_ n: Node, _ target: Jack?) -> some View {
-    let active = s.playing && s.live.tick - (s.live.activity[n.id] ?? -100) < 16
+}
+
+private struct GridDots: View {
+  let zoom: CGFloat
+  let pan: CGSize
+  var body: some View {
+    Canvas { ctx, size in
+      let grid = 24 * zoom
+      var dots = Path()
+      for x in stride(
+        from: pan.width.truncatingRemainder(dividingBy: grid), to: size.width, by: grid)
+      {
+        for y in stride(
+          from: pan.height.truncatingRemainder(dividingBy: grid), to: size.height, by: grid)
+        {
+          dots.addEllipse(in: CGRect(x: x, y: y, width: 1.6, height: 1.6))
+        }
+      }
+      ctx.fill(dots, with: .color(.white.opacity(0.13)))
+    }
+  }
+}
+
+private func curve(_ start: CGPoint, _ end: CGPoint) -> Path {
+  let d = max(38, abs(end.x - start.x) * 0.46)
+  var path = Path()
+  path.move(to: start)
+  path.addCurve(
+    to: end, control1: CGPoint(x: start.x + d, y: start.y),
+    control2: CGPoint(x: end.x - d, y: end.y))
+  return path
+}
+private struct Cables: View {
+  let s: Studio
+  let layout: PatchLayout
+  let target: Jack?
+
+  var body: some View {
+    let old = target.flatMap { s.wire?.replacing($0, in: s.project) }
+    let focus = s.wire?.origin ?? s.hover
+    let edges = s.project.edges
+    let selected = s.selected
+    let playing = s.playing
+    let live = s.live
+    Canvas { ctx, _ in
+      for e in edges {
+        let start = layout.point(Jack(e.from, e.port, .output))
+        let end = layout.point(Jack(e.to, e.port, .input))
+        let path = curve(start, end)
+        let active = playing && live.tick - (live.activity[e.from] ?? -100) < 14
+        let related = focus?.touches(e) ?? (e.from == selected || e.to == selected)
+        let alpha = related ? 0.94 : (focus == nil ? (active ? 0.72 : 0.42) : 0.16)
+        if old == e {
+          ctx.stroke(path, with: .color(.orange), style: StrokeStyle(lineWidth: 2, dash: [4, 5]))
+        } else {
+          ctx.stroke(
+            path, with: .color(tintFor(e.port).opacity(alpha)),
+            lineWidth: related ? 3 : (active ? 2.4 : 1.6))
+        }
+      }
+    }
+  }
+
+}
+
+private struct ActivityLight: View {
+  let s: Studio
+  let id: Int
+  let enabled: Bool
+
+  var body: some View {
+    let active = enabled && s.playing && s.live.tick - (s.live.activity[id] ?? -100) < 16
+    Circle().fill(active ? Color.mintSignal : Color.gray).frame(width: 7, height: 7)
+  }
+}
+
+private struct Card: View {
+  let s: Studio
+  let n: Node
+  let target: Jack?
+
+  var body: some View {
+    let enabled = s.isEnabled(n)
+    let pending = enabled != n.enabled
     let match = s.wire?.targets.first { $0.node == n.id }
     let hot = target?.node == n.id
     let border =
@@ -139,17 +181,34 @@ struct Patch: View {
       ?? (s.selected == n.id ? Color.mintSignal : Color.white.opacity(0.16))
     let dim = s.wire != nil && match == nil && s.wire?.origin.node != n.id
     return VStack(spacing: 0) {
-      HStack(spacing: 6) {
-        Circle().fill(active ? Color.mintSignal : Color.gray).frame(width: 7, height: 7)
-        Text(n.kind).bold()
-        Spacer()
-        Text(detail(n)).foregroundStyle(Color.mintSignal).monospacedDigit()
-      }.padding(.horizontal, 10).frame(height: PatchLayout.header).background(
+      HStack(spacing: 4) {
+        Button {
+          s.toggleNode(n.id)
+        } label: {
+          Image(systemName: "power").font(.system(size: 14, weight: .bold))
+            .foregroundStyle(pending ? Color.orange : (enabled ? Color.mintSignal : Color.gray))
+            .frame(width: PatchLayout.header, height: PatchLayout.header)
+        }.buttonStyle(.plain)
+          .accessibilityLabel("Toggle \(n.kind) #\(n.id)")
+          .accessibilityValue(
+            pending ? (n.enabled ? "On next bar" : "Off next bar") : (enabled ? "On" : "Off"))
+        Text(n.kind).bold().lineLimit(1).minimumScaleFactor(0.8)
+        Spacer(minLength: 0)
+        if pending {
+          Label(n.enabled ? "ON" : "OFF", systemImage: "clock")
+            .font(.caption.bold()).foregroundStyle(.orange).fixedSize()
+        } else {
+          Text(enabled ? detail(n) : "OFF").monospacedDigit()
+            .foregroundStyle(enabled ? Color.mintSignal : Color.gray)
+        }
+        ActivityLight(s: s, id: n.id, enabled: enabled)
+      }.padding(.trailing, 10).frame(height: PatchLayout.header).background(
         Color.white.opacity(0.05))
       HStack(alignment: .top, spacing: 0) {
         column(n, .input, target)
         column(n, .output, target)
       }.frame(height: PatchLayout.body)
+        .opacity(enabled || s.wire != nil ? 1 : 0.48)
     }.frame(width: PatchLayout.width, height: PatchLayout.height)
       .background(Color.panel, in: RoundedRectangle(cornerRadius: 10))
       .overlay(RoundedRectangle(cornerRadius: 10).fill(border.opacity(hot ? 0.13 : 0)))
@@ -160,7 +219,7 @@ struct Patch: View {
 
   private func detail(_ n: Node) -> String {
     if n.kind == "Clock" { return "\(Int(s.project.bpm))" }
-    if n.kind == "Harmony" { return s.context.name }
+    if n.kind == "Harmony" { return s.chordName }
     if s.registry.category(n.kind) == .output { return "CH \(Int(n.values["Channel"] ?? 1))" }
     if n.kind == "Drum" {
       return ["Kick", "Clap", "Hat", "Perc"][Int(n.values["Instrument"] ?? 0)]
@@ -176,7 +235,7 @@ struct Patch: View {
         let jack = Jack(n.id, port, side)
         let hot = jack == target || jack == s.wire?.origin || (s.wire == nil && s.hover == jack)
         let valid = s.wire?.targets.contains(jack) == true
-        let connected = s.project.edges.contains(where: jack.touches)
+        let connected = s.connected.contains(jack)
         let color = tintFor(port)
         HStack(spacing: 6) {
           if output {

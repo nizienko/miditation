@@ -57,6 +57,10 @@ final class WiringTests: XCTestCase {
         XCTAssertEqual(layout.jack(at: label), jack)
       }
       let rect = layout.frame(11)
+      let button = CGPoint(x: rect.minX + 15 * zoom, y: rect.minY + 15 * zoom)
+      XCTAssertEqual(layout.powerButton(at: button), 11)
+      XCTAssertNil(layout.powerButton(at: CGPoint(x: rect.midX, y: button.y)))
+      XCTAssertNil(layout.powerButton(at: layout.point(input)))
       XCTAssertEqual(layout.target(at: CGPoint(x: rect.midX, y: rect.minY + 5), for: cable), input)
       XCTAssertEqual(layout.target(at: CGPoint(x: rect.minX - 9, y: rect.midY), for: cable), input)
       XCTAssertNil(layout.target(at: layout.point(Jack(3, .clock, .input)), for: cable))

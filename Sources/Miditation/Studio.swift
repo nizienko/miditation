@@ -1,46 +1,117 @@
 import AppKit
-import Combine
 import MusicEngine
+import Observation
 import PatchKit
 import SwiftUI
 
-final class Studio: ObservableObject {
+@Observable final class Studio {
   let registry = Registry()
   let midi = MIDI()
-  @Published var project = Project.demo(0) {
+  init() {
+    updateChord()
+    updateConnections()
+  }
+
+  var project = Project.demo(0) {
     didSet {
-      dirty = true
-      if playing { player.update(project) }
+      cachedLayout = nil
+      if project.edges != oldValue.edges { updateConnections() }
+      if !dirty { dirty = true }
+      if adjustingCohesion {
+        if playing { player.setCohesion(project.cohesion) }
+      } else if !movingBlocks {
+        updateChord()
+        if playing { player.update(project) }
+      }
     }
   }
-  @Published var live = Telemetry()
-  @Published var playing = false
-  @Published var names = [Int32: String]()
-  @Published var warning = ""
-  @Published var selected = 1
-  @Published var wire: Cable?
-  @Published var pointer: CGPoint?
-  @Published var hover: Jack?
-  @Published var zoom = 0.76
-  @Published var pan = CGSize.zero
-  @Published var perform = false
-  @Published var file: URL?
-  @Published var exportBars = 16
-  @Published var dirty = false
-  @Published var recent = (UserDefaults.standard.stringArray(forKey: "recent") ?? []).map {
+  private(set) var connected = Set<Jack>()
+  private func updateConnections() {
+    connected = Set(
+      project.edges.flatMap { edge in
+        [Jack(edge.from, edge.port, .output), Jack(edge.to, edge.port, .input)]
+      })
+  }
+
+  // Only the transport and meters need every report. Keep slower displays independent.
+  var live = Telemetry() {
+    didSet {
+      if live.disabledNodes != disabledNodes { disabledNodes = live.disabledNodes }
+      if live.pattern != pattern { pattern = live.pattern }
+      if live.tick / 24 != step {
+        step = live.tick / 24
+        updateChord()
+      }
+    }
+  }
+  private(set) var step = 0
+  private(set) var pattern = Telemetry().pattern
+  private var disabledNodes = Set<Int>()
+  private(set) var chordIndex = 0
+  private(set) var chordName = ""
+  private func updateChord() {
+    // The shortest meter beat is a sixteenth, so chords always start on this grid.
+    let chord = project.context(step * 24)
+    if chordIndex != chord.index { chordIndex = chord.index }
+    if chordName != chord.name { chordName = chord.name }
+  }
+  var playing = false
+  var names = [Int32: String]()
+  var warning = ""
+  var selected = 1 { didSet { cachedLayout = nil } }
+  var wire: Cable?
+  var pointer: CGPoint?
+  var hover: Jack?
+  var zoom = 0.76 { didSet { cachedLayout = nil } }
+  var pan = CGSize.zero { didSet { cachedLayout = nil } }
+  var dragOffset = CGSize.zero { didSet { cachedLayout = nil } }
+  @ObservationIgnored private var cachedLayout: PatchLayout?
+  @ObservationIgnored private var movingBlocks = false
+  @ObservationIgnored private var adjustingCohesion = false
+  var cohesion: Double {
+    get { project.cohesion }
+    set {
+      adjustingCohesion = true
+      defer { adjustingCohesion = false }
+      project.cohesion = newValue
+    }
+  }
+  var perform = false
+  var sectionBars = 4
+  private var prepared = Performance()
+  var performance: Performance { playing ? live.performance : prepared }
+
+  func editQueue(_ edit: QueueEdit) {
+    if playing {
+      player.editQueue(edit)
+    } else {
+      prepared.edit(edit)
+    }
+  }
+
+  var file: URL?
+  var exportBars = 16
+  var dirty = false
+  var recent = (UserDefaults.standard.stringArray(forKey: "recent") ?? []).map {
     URL(fileURLWithPath: $0)
   }
-  lazy var player = Player(send: { [midi] batch in midi.send(batch) }) {
+  @ObservationIgnored lazy var player = Player(send: { [midi] batch in midi.send(batch) }) {
     [weak self] snapshot, running, reason in
     DispatchQueue.main.async {
       guard let self else { return }
-      self.playing = running
+      if self.playing != running { self.playing = running }
       self.live = snapshot
       if let reason { self.warning = reason }
     }
   }
   var node: Node? { project.nodes.first { $0.id == selected } }
-  var context: MusicEngine.Context { project.context(live.tick) }
+  func isEnabled(_ node: Node) -> Bool {
+    playing ? !disabledNodes.contains(node.id) : node.enabled
+  }
+  func toggleNode(_ id: Int) {
+    guard let i = project.nodes.firstIndex(where: { $0.id == id }) else { return }
+    project.nodes[i].enabled.toggle()
+  }
   var missing: Bool {
     names[project.device] == nil || project.nodes.compactMap(\.device).contains { names[$0] == nil }
   }
@@ -60,10 +131,15 @@ final class Studio: ObservableObject {
       return
     }
     warning = ""
+    live = Telemetry()
+    live.disabledNodes = project.disabledNodes
+    live.performance = prepared
     playing = true
-    player.play(project)
+    player.play(project, prepared: prepared)
+    prepared = Performance()
   }
   func stop(_ panic: Bool = false) {
+    prepared = Performance()
     player.stop(project, panic: panic)
     playing = false
   }
@@ -75,6 +151,7 @@ final class Studio: ObservableObject {
     file = url
     dirty = false
     live = Telemetry()
+    dragOffset = .zero
     pan = .zero
     zoom = 0.76
     warning = ""
@@ -100,7 +177,17 @@ final class Studio: ObservableObject {
     selected = p.nodes[0].id
   }
   var layout: PatchLayout {
-    PatchLayout(project, registry, zoom: zoom, pan: pan, selected: selected)
+    // Read the dependencies even on a cache hit so SwiftUI keeps tracking them.
+    let p = project
+    let scale = zoom
+    let origin = pan
+    let id = selected
+    let offset = dragOffset
+    if let cachedLayout { return cachedLayout }
+    let layout = PatchLayout(
+      p, registry, zoom: scale, pan: origin, selected: id, dragOffset: offset)
+    cachedLayout = layout
+    return layout
   }
 
   func cancelCable() {
@@ -130,15 +217,18 @@ final class Studio: ObservableObject {
     return "\(n.kind) #\(id)" + suffix
   }
 
-  func move(_ id: Int, _ delta: CGSize) {
-    guard let n = project.nodes.first(where: { $0.id == id }) else { return }
+  func finishMove(_ id: Int) {
+    defer { dragOffset = .zero }
+    guard dragOffset != .zero, let n = node, n.id == id else { return }
     var p = project
     for i in p.nodes.indices
     where p.nodes[i].id == id || (n.group != 0 && p.nodes[i].group == n.group) {
-      p.nodes[i].x += delta.width / zoom
-      p.nodes[i].y += delta.height / zoom
+      p.nodes[i].x += dragOffset.width / zoom
+      p.nodes[i].y += dragOffset.height / zoom
     }
+    movingBlocks = true
     project = p
+    movingBlocks = false
   }
 }
 extension Color {

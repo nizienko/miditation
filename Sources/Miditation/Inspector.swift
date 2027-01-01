@@ -2,17 +2,34 @@ import MusicEngine
 import SwiftUI
 
 struct Inspector: View {
-  @ObservedObject var s: Studio
+  @Bindable var s: Studio
   var body: some View {
     ScrollView {
-      if let n = s.node, let i = s.project.nodes.firstIndex(where: { $0.id == n.id }) {
+      if let n = s.node {
+        // SwiftUI can read an outgoing binding after a shorter patch has replaced its arrays.
+        let node = Binding<Node>(
+          get: { s.project.nodes.first { $0.id == n.id } ?? n },
+          set: { updated in
+            if let i = s.project.nodes.firstIndex(where: { $0.id == n.id }) {
+              s.project.nodes[i] = updated
+            }
+          })
         VStack(alignment: .leading, spacing: 14) {
           Text("INSPECTOR   /   #\(n.id)").font(.caption).foregroundStyle(.secondary)
-          Text(n.kind).font(.title2.bold())
+          HStack {
+            Text(n.kind).font(.title2.bold())
+            Spacer()
+            Toggle("Enabled", isOn: node.enabled)
+              .toggleStyle(.switch).labelsHidden().accessibilityLabel("Enabled")
+          }
+          if s.isEnabled(n) != n.enabled {
+            Label(n.enabled ? "On next bar" : "Off next bar", systemImage: "clock")
+              .foregroundStyle(.orange).font(.callout)
+          }
           if n.kind == "Clock" { clock }
           if n.kind == "Harmony" { harmony }
           if s.registry.category(n.kind) == .output {
-            Picker("Destination", selection: $s.project.nodes[i].device) {
+            Picker("Destination", selection: node.device) {
               Text("Main").tag(Int32?.none)
               ForEach(s.names.keys.sorted(), id: \.self) { d in
                 Text(s.names[d] ?? "").tag(Optional(d))
@@ -21,15 +38,23 @@ struct Inspector: View {
           }
           ScopeView(s: s, n: n)
           let params = s.registry.params(n.kind)
-          ForEach(params, id: \.name) { p in control(n, p) }
+          ForEach(params, id: \.name) { p in
+            ParameterControl(
+              s: s, id: n.id, p: p, label: label(p, n.kind),
+              current: n.values[p.name] ?? p.initial, link: n.links[p.name])
+          }
+          if n.kind == "Euclidean Rhythm" {
+            Text("Refresh reshuffles Scatter and Metric after the selected number of cycles.")
+              .font(.caption).foregroundStyle(.secondary)
+          }
           if s.registry.inputs(n.kind).contains(.modulation) {
-            Picker("LFO target", selection: $s.project.nodes[i].target) {
+            Picker("LFO target", selection: node.target) {
               Text("None").tag("")
-              ForEach(params, id: \.name) { Text($0.name).tag($0.name) }
+              ForEach(params, id: \.name) { Text(label($0, n.kind)).tag($0.name) }
             }
           }
           Divider()
-          Stepper("Move group  ·  \(n.group)", value: $s.project.nodes[i].group, in: 0...16)
+          Stepper("Move group  ·  \(n.group)", value: node.group, in: 0...16)
           Text("Group 0 moves independently.").font(.caption).foregroundStyle(.secondary)
           Text("ROUTING").font(.caption)
           ForEach(s.project.edges.filter { $0.to == n.id || $0.from == n.id }, id: \.self) { e in
@@ -40,9 +65,7 @@ struct Inspector: View {
               Button("×") { s.disconnect(e) }.help("Disconnect")
             }
           }
-          Text(
-            "Last tick   \(s.live.activity[n.id] ?? 0)    •    MIDI   \(s.live.counts[n.id] ?? 0)"
-          ).font(.caption.monospaced())
+          NodeStats(s: s, id: n.id)
           if s.registry.category(n.kind) != .source {
             Button("Delete block", role: .destructive) { s.remove() }
           }
@@ -50,45 +73,10 @@ struct Inspector: View {
       }
     }
   }
-  func control(_ n: Node, _ p: Parameter) -> some View {
-    let value = Binding<Double>(
-      get: { n.values[p.name] ?? p.initial },
-      set: { v in
-        if let i = s.project.nodes.firstIndex(where: { $0.id == n.id }) {
-          s.project.nodes[i].values[p.name] = v
-        }
-      })
-    return VStack(spacing: 4) {
-      HStack {
-        Text(p.name)
-        Spacer()
-        if p.choices.isEmpty {
-          Text(value.wrappedValue, format: .number.precision(.fractionLength(p.step == 1 ? 0 : 2)))
-            .monospacedDigit().foregroundStyle(Color.mintSignal)
-        }
-        if p.linkable {
-          Menu(n.links[p.name] ?? "Link") {
-            ForEach(["None"] + macros, id: \.self) { m in
-              Button(m) {
-                if let i = s.project.nodes.firstIndex(where: { $0.id == n.id }) {
-                  s.project.nodes[i].links[p.name] = m == "None" ? nil : m
-                }
-              }
-            }
-          }.fixedSize().controlSize(.small)
-        }
-      }
-      if p.choices.isEmpty {
-        Slider(value: value, in: p.range, step: p.step)
-      } else {
-        Picker(p.name, selection: value) {
-          ForEach(p.choices.indices, id: \.self) { i in Text(p.choices[i]).tag(Double(i)) }
-        }.labelsHidden()
-      }
-      if p.name == "CC Number" {
-        Text(Electribe.controls[Int(value.wrappedValue)] ?? "Custom CC").font(.caption)
-      }
-    }
+  private func label(_ p: Parameter, _ kind: String) -> String {
+    if p.name == "Octave" { return "Start Octave" }
+    if p.name == "Octaves" && kind == "Pad" { return "Octave Shift" }
+    return p.name
   }
   var clock: some View {
     Group {
@@ -113,24 +101,62 @@ struct Inspector: View {
         Text("Static chord").tag(true)
         Text("Progression").tag(false)
       }.pickerStyle(.segmented).labelsHidden()
-      ForEach(Array(s.project.progression.indices.prefix(s.project.fixed ? 1 : 256)), id: \.self) {
-        i in
-        segment(i)
-      }
       if !s.project.fixed {
-        Button("+ Add chord") { s.project.progression.append(Segment(0, s.project.beats)) }
-          .disabled(s.project.progression.count >= 256)
+        HStack {
+          Text("\(s.project.progression.count) chords").foregroundStyle(.secondary)
+          Spacer()
+          Button("+1") { s.project.progression.append(Segment(0, s.project.beats)) }
+            .help("Append a chord").disabled(s.project.progression.count >= 256)
+          Button("+4") { s.project.appendFourChords() }
+            .help("Append four chords in this scale").disabled(s.project.progression.count > 252)
+        }
+      }
+      let scale = s.project.scale
+      let current = s.chordIndex
+      LazyVStack(spacing: 10) {
+        ForEach(0..<(s.project.fixed ? 1 : s.project.progression.count), id: \.self) { i in
+          if s.project.progression.indices.contains(i) {
+            segment(i, scale: scale, active: i == current)
+          }
+        }
       }
     }
   }
-  func segment(_ i: Int) -> some View {
-    VStack {
-      Picker("Chord \(i+1)", selection: $s.project.progression[i].degree) {
-        ForEach(0..<7, id: \.self) { d in Text(chord(d)).tag(d) }
+  func segment(_ i: Int, scale: [Int], active: Bool) -> some View {
+    let step = s.project.progression[i]
+    let segment = Binding<Segment>(
+      get: { s.project.progression.indices.contains(i) ? s.project.progression[i] : step },
+      set: { updated in
+        if s.project.progression.indices.contains(i) { s.project.progression[i] = updated }
+      })
+    let chord = step.quality.chord(scale, degree: step.degree)
+    let outside = chord.pitches.contains { pitch in !scale.contains { $0 % 12 == pitch % 12 } }
+    return VStack(spacing: 6) {
+      HStack {
+        Text("\(i + 1)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        Text(chord.name).bold().foregroundStyle(active ? Color.mintSignal : .primary)
+        Spacer()
+        Text(chord.pitches.map { keys[$0 % 12] }.joined(separator: " · "))
+          .font(.caption).foregroundStyle(outside ? Color.orange : .secondary)
+      }
+      HStack {
+        Picker("Root", selection: segment.degree) {
+          ForEach(0..<7, id: \.self) { d in Text(keys[scale[d] % 12]).tag(d) }
+        }.frame(width: 62)
+        Picker("Chord", selection: segment.quality) {
+          ForEach(ChordQuality.allCases, id: \.self) { quality in
+            let name = quality.chord(scale, degree: step.degree).name
+            Text(quality == .triad || quality == .seventh ? "Auto · " + name : name)
+              .tag(quality)
+          }
+        }
+      }.labelsHidden()
+      if outside {
+        Text("Contains notes outside the scale").font(.caption).foregroundStyle(.orange)
       }
       if !s.project.fixed {
         Stepper(
-          "\(s.project.progression[i].beats) beats", value: $s.project.progression[i].beats,
+          "\(step.beats) beats", value: segment.beats,
           in: 1...64)
         HStack {
           Button("↑") { s.project.progression.swapAt(i, i - 1) }.disabled(i == 0)
@@ -141,12 +167,68 @@ struct Inspector: View {
         }
       }
     }.padding(10).background(
-      Color.mintSignal.opacity(s.context.index == i ? 0.14 : 0.03),
+      Color.mintSignal.opacity(active ? 0.14 : 0.03),
       in: RoundedRectangle(cornerRadius: 8))
   }
-  func chord(_ d: Int) -> String {
-    var p = s.project
-    p.progression = [Segment(d)]
-    return p.context(0).name
+}
+
+private struct NodeStats: View {
+  let s: Studio
+  let id: Int
+  var body: some View {
+    Text("Last tick   \(s.live.activity[id] ?? 0)    •    MIDI   \(s.live.counts[id] ?? 0)")
+      .font(.caption.monospaced())
+  }
+}
+
+private struct ParameterControl: View {
+  let s: Studio
+  let id: Int
+  let p: Parameter
+  let label: String
+  let current: Double
+  let link: String?
+
+  var body: some View {
+    let value = Binding<Double>(
+      get: { current },
+      set: { v in
+        if let i = s.project.nodes.firstIndex(where: { $0.id == id }) {
+          s.project.nodes[i].values[p.name] = v
+        }
+      })
+    return VStack(spacing: 4) {
+      HStack {
+        Text(label)
+        Spacer()
+        if p.name == "Octave" {
+          Text("C\(Int(value.wrappedValue))").monospacedDigit().foregroundStyle(Color.mintSignal)
+        } else if p.choices.isEmpty {
+          Text(value.wrappedValue, format: .number.precision(.fractionLength(p.step == 1 ? 0 : 2)))
+            .monospacedDigit().foregroundStyle(Color.mintSignal)
+        }
+        if p.linkable {
+          Menu(link ?? "Link") {
+            ForEach(["None"] + macros, id: \.self) { m in
+              Button(m) {
+                if let i = s.project.nodes.firstIndex(where: { $0.id == id }) {
+                  s.project.nodes[i].links[p.name] = m == "None" ? nil : m
+                }
+              }
+            }
+          }.fixedSize().controlSize(.small)
+        }
+      }
+      if p.choices.isEmpty {
+        Slider(value: value, in: p.range, step: p.step)
+      } else {
+        Picker(p.name, selection: value) {
+          ForEach(p.choices.indices, id: \.self) { i in Text(p.choices[i]).tag(Double(i)) }
+        }.labelsHidden()
+      }
+      if p.name == "CC Number" {
+        Text(Electribe.controls[Int(value.wrappedValue)] ?? "Custom CC").font(.caption)
+      }
+    }
   }
 }

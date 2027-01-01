@@ -80,7 +80,7 @@ extension Studio {
   }
 }
 struct FileMenu: View {
-  @ObservedObject var s: Studio
+  @Bindable var s: Studio
   var body: some View {
     Menu("Project") {
       Button("New") { s.replace(Project()) }.keyboardShortcut("n")

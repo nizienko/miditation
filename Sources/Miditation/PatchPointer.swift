@@ -15,6 +15,7 @@ struct PatchPointer: NSViewRepresentable {
 final class PointerView: NSView {
   private let s: Studio
   private enum Action {
+    case power(Int)
     case move(Int)
     case pan
     case cable(started: Bool)
@@ -50,9 +51,16 @@ final class PointerView: NSView {
       s.pointer = pt
       return
     }
-    let jack = s.layout.jack(at: pt)
+    let layout = s.layout
+    let jack = layout.jack(at: pt)
     if jack != s.hover { s.hover = jack }
-    if jack != nil { NSCursor.crosshair.set() } else { NSCursor.arrow.set() }
+    if layout.powerButton(at: pt) != nil {
+      NSCursor.pointingHand.set()
+    } else if jack != nil {
+      NSCursor.crosshair.set()
+    } else {
+      NSCursor.arrow.set()
+    }
   }
   override func mouseExited(with event: NSEvent) {
     s.hover = nil
@@ -77,7 +85,10 @@ final class PointerView: NSView {
       s.cancelCable()
       if jack != nil { return }
     }
-    if let jack {
+    if let id = layout.powerButton(at: down) {
+      s.selected = id
+      action = .power(id)
+    } else if let jack {
       s.selected = jack.node
       if event.modifierFlags.contains(.option), jack.side == .input {
         if let edge = s.project.edges.first(where: jack.touches) { s.disconnect(edge) }
@@ -101,17 +112,28 @@ final class PointerView: NSView {
     let delta = CGSize(width: pt.x - last.x, height: pt.y - last.y)
     last = pt
     switch action {
-    case .move(let id): s.move(id, delta)
+    case .move: s.dragOffset = CGSize(width: pt.x - down.x, height: pt.y - down.y)
     case .pan: s.pan = CGSize(width: s.pan.width + delta.width, height: s.pan.height + delta.height)
     case .cable: if s.wire != nil { s.pointer = pt }
-    case nil: break
+    case .power, nil: break
     }
   }
 
   override func mouseUp(with event: NSEvent) {
     defer { action = nil }
-    guard case .cable(let started) = action, let cable = s.wire else { return }
     let pt = location(event)
+    if case .move(let id) = action {
+      if dragged {
+        s.dragOffset = CGSize(width: pt.x - down.x, height: pt.y - down.y)
+        s.finishMove(id)
+      }
+      return
+    }
+    if case .power(let id) = action {
+      if !dragged && s.layout.powerButton(at: pt) == id { s.toggleNode(id) }
+      return
+    }
+    guard case .cable(let started) = action, let cable = s.wire else { return }
     if started && !dragged && hypot(pt.x - down.x, pt.y - down.y) <= 3 { return }
     if bounds.contains(pt), let jack = s.layout.target(at: pt, for: cable) {
       s.connect(cable, jack)
@@ -122,6 +144,7 @@ final class PointerView: NSView {
 
   override func cancelOperation(_ sender: Any?) {
     action = nil
+    s.dragOffset = .zero
     s.cancelCable()
   }
   override func keyDown(with event: NSEvent) {

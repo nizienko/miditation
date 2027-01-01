@@ -3,17 +3,21 @@ import Foundation
 package func euclidean(_ step: Int, _ count: Int, _ hits: Int, _ rotation: Int) -> Bool {
   ((step + count - rotation % count) * hits) % count < hits
 }
+func counterRandom(seed: Int, node: Int, index: Int, stream: Int) -> Double {
+  var z = UInt64(truncatingIfNeeded: seed)
+  z &+= UInt64(node) &* 0xD1B5_4A32_D192_ED03
+  z &+= UInt64(index &* 64 &+ stream) &* 0x9E37_79B9_7F4A_7C15
+  z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+  z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+  return Double((z ^ (z >> 31)) >> 11) / 9_007_199_254_740_992
+}
+
 extension Frame {
   var step: Int { t / 24 }
   func macro(_ k: String) -> Double { p.global[k]! }
   // Counter-based sequence keeps other parts stable across graph edits.
   func random(_ stream: Int = 0, at index: Int? = nil) -> Double {
-    var z = UInt64(truncatingIfNeeded: p.seed &+ int("Seed"))
-    z &+= UInt64(n.id) &* 0xD1B5_4A32_D192_ED03
-    z &+= UInt64((index ?? t) &* 64 &+ stream) &* 0x9E37_79B9_7F4A_7C15
-    z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
-    z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
-    return Double((z ^ (z >> 31)) >> 11) / 9_007_199_254_740_992
+    counterRandom(seed: p.seed &+ int("Seed"), node: n.id, index: index ?? t, stream: stream)
   }
   var rhythm: Int? {
     if case .rhythm(let v) = inputs[.rhythm] { return v }
@@ -21,11 +25,16 @@ extension Frame {
   }
   var variation: Double { self["Variation"] * 2 * macro("Variation") }
   var density: Double { self["Density"] * 2 * macro("Density") }
-  func note(_ pitch: Int, _ duration: Int, _ delay: Int = 0) -> [Port: Signal] {
+  // MIDI C4 = 60. Harmony builds its scale from C3, before key and degree.
+  var octaveBase: Int { 12 * (int("Octave") + 1) }
+  func note(_ pitch: Int, _ duration: Int, _ delay: Int = 0, chordRemaining: Int? = nil)
+    -> [Port: Signal]
+  {
     let velocity = int("Velocity") * (rhythm ?? 100) / 100
-    return [
-      .notes: .notes([Note(pitch: pitch, velocity: velocity, duration: duration, delay: delay)])
-    ]
+    let note = Note(
+      pitch: pitch, velocity: liveVelocity(velocity), duration: duration, delay: delay,
+      chordRemaining: chordRemaining)
+    return [.notes: .notes([note])]
   }
 }
 extension Parameter {
@@ -35,91 +44,109 @@ extension Parameter {
 }
 extension Registry {
   mutating func generators() {
+    func octave(_ initial: Double) -> Parameter { Parameter("Octave", initial, 0...6, 1) }
     let velocity = Parameter("Velocity", 96, 1...127, 1)
     let chance = Parameter("Probability", 1)
     let variation = Parameter("Variation", 0.12)
     let gate = Parameter("Gate", 0.7, 0.05...1)
-    let rhythm = Parameter.choice(
-      "Rhythm Pattern",
-      ["Quarter", "Backbeat", "Offbeat", "Eighths", "Broken", "Half time", "Sixteenths"])
+    let rotation = Parameter("Rotation", 0, 0...15, 1)
+    let seed = Parameter("Seed", 0, 0...9999, 1)
+    let rates = Subdivision.rates.map(\.label)
     let inputs: [Port] = [.clock, .rhythm, .modulation]
     blocks["Euclidean Rhythm"] = Block(
       .generator, [.clock, .modulation], [.rhythm],
       [
+        .choice("Algorithm", PulseGrid.algorithms),
         Parameter("Steps", 16, 1...64, 1), Parameter("Hits", 5, 0...64, 1),
         Parameter("Rotation", 0, 0...63, 1), chance, velocity,
+        seed, .choice("Refresh", ["Static", "1 cycle", "2 cycles", "4 cycles", "8 cycles"]),
       ]
     ) { f, _ in
       guard f.t % 24 == 0 else { return [:] }
-      let hit =
-        euclidean(f.step, f.int("Steps"), f.int("Hits"), f.int("Rotation"))
-        && f.random() < f["Probability"]
+      let hit = PulseGrid(f).hit(f.step) && f.random() < f["Probability"]
       return [.rhythm: .rhythm(hit ? f.int("Velocity") : 0)]
     }
     blocks["Drum"] = Block(
       .generator, inputs, [.notes],
       [
-        .choice("Instrument", ["Kick", "Clap", "Hi-hat", "Percussion"]), rhythm, velocity, chance,
+        octave(4), .choice("Instrument", ["Kick", "Clap", "Hi-hat", "Percussion"]),
+        .choice("Rhythm Pattern", Groove.drums.map(\.name)), rotation, velocity, chance,
         Parameter("Swing", 0), Parameter("Fill Probability", 0.2), variation,
       ]
     ) { f, _ in
       guard f.t % 24 == 0, f.random() < f["Probability"] else { return [:] }
       let i = f.step % 16
-      let patterns = [
-        [0, 4, 8, 12], [4, 12], [2, 6, 10, 14], [0, 2, 4, 6, 8, 10, 12, 14], [0, 3, 7, 10, 14], [8],
-        Array(0..<16),
-      ]
       let fill =
         f.t % f.p.bar >= f.p.bar - 96 && (f.t / f.p.bar) % 4 == 3
         && f.random(1) < f["Fill Probability"]
       let extra = f.random(2) < f.variation * 0.18
-      let hit = patterns[f.int("Rhythm Pattern")].contains(i) || extra || fill
+      let instrument = f.int("Instrument")
+      let usual = f.grooveHit || extra || fill
+      let hit = f.liveDrumHit(usual, instrument: instrument)
       guard (f.rhythm ?? (hit ? 100 : 0)) > 0 else { return [:] }
       // On electribe each part selects its own oscillator. C4 is the unshifted trigger.
-      let instrument = f.int("Instrument")
-      return f.note(60, [16, 12, 5, 9][instrument], i % 2 == 1 ? Int(f["Swing"] * 10) : 0)
+      return f.note(
+        f.octaveBase, [16, 12, 5, 9][instrument], i % 2 == 1 ? Int(f["Swing"] * 10) : 0)
     }
     blocks["Bass"] = Block(
       .generator, inputs + [.harmony], [.notes],
       [
-        Parameter("Octave", 2, 0...6, 1),
-        .choice("Rhythm", ["Offbeat", "Rolling", "Pulse", "Broken"]), Parameter("Density", 1), gate,
+        octave(2),
+        .choice("Rhythm", Groove.bass.map(\.name)), rotation, .choice("Line", Frame.bassLines),
+        Parameter("Density", 1), gate,
         Parameter("Syncopation", 0.1), Parameter("Octave Variation", 0.08), chance, velocity,
       ]
-    ) { f, _ in
+    ) { f, s in
       guard let c = f.context, f.t % 24 == 0, f.random() < f.density, f.random(1) < f["Probability"]
       else { return [:] }
-      let i = f.step % 4
-      let hit = [i == 2, i > 0, i == 0, [1, 3, 6, 7].contains(f.step % 8)][f.int("Rhythm")]
-      guard (f.rhythm ?? (hit || f.random(2) < f["Syncopation"] ? 100 : 0)) > 0 else { return [:] }
-      let octave = f.int("Octave") + 1 + (f.random(3) < f["Octave Variation"] ? 1 : 0)
-      return f.note(c.root % 12 + 12 * octave, Int(24 * f["Gate"]))
+      let usual = f.grooveHit || f.random(2) < f["Syncopation"]
+      let hit: Bool
+      switch f.mode {
+      case .interlude: hit = f.barTick == 0
+      case .drop: hit = usual || f.barTick == 0
+      default: hit = usual
+      }
+      guard (f.rhythm ?? (hit ? 100 : 0)) > 0 else { return [:] }
+      // Count accepted triggers, not grid slots. Restart on each harmonic boundary.
+      let end = Double(f.t + c.remaining)
+      s.last = s.time == end ? s.last + 1 : 0
+      s.time = end
+      let lift = f.random(3) < f["Octave Variation"] ? 12 : 0
+      return f.note(
+        f.bassPitch(c, attack: s.last) + lift, Int(24 * f["Gate"]), chordRemaining: c.remaining)
     }
     blocks["Arpeggiator"] = Block(
       .generator, [.clock, .chord, .modulation], [.notes],
       [
-        .choice("Direction", ["Up", "Down", "Up/Down", "Random"]),
-        Parameter("Octaves", 2, 1...4, 1), .choice("Rate", ["1/4", "1/8", "1/16", "1/32"], 2), gate,
+        octave(3), .choice("Direction", Frame.directions),
+        Parameter("Octaves", 2, 1...4, 1), .choice("Rate", rates, 2), gate,
         velocity, chance, variation,
       ]
     ) { f, _ in
-      let rate = [96, 48, 24, 12][f.int("Rate")]
-      guard f.t % rate == 0, case .chord(let chord) = f.inputs[.chord],
+      let rate = f.liveArpRate(Subdivision.rates[f.int("Rate")].ticks)
+      let phase = f.mode == .interlude || f.mode == .build ? f.barTick : f.t
+      guard phase % rate == 0, case .chord(let chord, let remaining) = f.inputs[.chord],
         f.random() < f["Probability"]
       else { return [:] }
       let j = f.t / rate
-      let count = chord.count * f.int("Octaves")
-      let bounce = count - 1 - abs(j % (2 * count - 2) - count + 1)
-      var index = [j % count, count - 1 - j % count, bounce, Int(f.random(1) * Double(count))][
-        f.int("Direction")]
+      // Sort added ninths across octave boundaries and cycle only through playable notes.
+      let shift = f.octaveBase - 48
+      let pitches = (0..<f.int("Octaves")).flatMap { octave in
+        chord.map { $0 + shift + 12 * octave }
+      }.filter { $0 <= 127 }.sorted()
+      let count = pitches.count
+      guard count > 1 else { return [:] }
+      var index = f.arpIndex(j, count: count)
       if f.random(2) < f.variation { index = (index + 2) % count }
-      return f.note(chord[index % 3] + 12 * (index / 3), Int(Double(rate) * f["Gate"]))
+      return f.note(pitches[index], Int(Double(rate) * f["Gate"]), chordRemaining: remaining)
     }
     blocks["Pad"] = Block(
       .generator, [.clock, .harmony, .modulation], [.notes],
       [
-        Parameter("Octaves", 0, -2...2, 1),
-        .choice("Voicing", ["Close", "Open", "First inversion", "Seventh"]),
+        octave(3), Parameter("Octaves", 0, -2...2, 1),
+        .choice(
+          "Voicing",
+          ["Close", "Open", "First inversion", "Seventh", "Second inversion", "Drop 2", "Wide"]),
         Parameter("Note Duration", 4, 0.25...16, 0.25), velocity,
         Parameter("Voice Leading", 1, 0...1, 1),
       ]
@@ -131,9 +158,16 @@ extension Registry {
       switch f.int("Voicing") {
       case 1: pitches[1] += 12
       case 2: pitches[0] += 12
-      case 3:
+      case 3 where pitches.count == 3:
         let degree = c.scale.firstIndex(of: c.root) ?? 0
         pitches.append(c.scale[degree + 6] + 12 * f.int("Octaves"))
+      case 4:
+        pitches[0] += 12
+        pitches[1] += 12
+      case 5: pitches[pitches.count - 2] -= 12
+      case 6:
+        pitches[0] -= 12
+        pitches[pitches.count - 1] += 12
       default: break
       }
       pitches.sort()
@@ -151,26 +185,49 @@ extension Registry {
       s.time = Double(f.t + length)
       s.last = identity
       s.pitches = pitches
+      // Keep voice leading in its original register so it cannot undo the octave shift.
+      var shift = f.octaveBase - 48
+      // At the MIDI limits move the entire voicing together, including the legacy offset.
+      while pitches.min()! + shift < 0 { shift += 12 }
+      while pitches.max()! + shift > 127 { shift -= 12 }
       return [
         .notes: .notes(
-          pitches.map { Note(pitch: $0, velocity: f.int("Velocity"), duration: length) })
+          pitches.map {
+            Note(
+              pitch: $0 + shift, velocity: f.int("Velocity"), duration: length,
+              chordRemaining: c.remaining)
+          })
       ]
     }
     blocks["Melody"] = Block(
       .generator, [.clock, .harmony, .modulation], [.notes],
       [
-        Parameter("Range", 18, 7...36, 1), Parameter("Density", 0.52), Parameter("Complexity"),
+        octave(4), .choice("Algorithm", Frame.melodies), .choice("Rate", rates, 1),
+        Parameter("Range", 18, 7...36, 1), Parameter("Density", 0.52),
+        Parameter("Complexity"),
         Parameter("Repetition", 0.7), variation, Parameter("Motif Length", 8, 3...32, 1),
-        Parameter("Seed", 0, 0...9999, 1), velocity,
+        seed, velocity,
       ]
     ) { f, _ in
-      guard let c = f.context, f.t % 48 == 0, f.random() < f.density else { return [:] }
+      let interlude = f.mode == .interlude
+      let rate = interlude ? 24 : Subdivision.rates[f.int("Rate")].ticks
+      let density = interlude ? f.density * (f.answering ? 0.5 : 1.8) : f.density
+      guard let c = f.context, f.t % rate == 0, f.random() < density else { return [:] }
       let length = f.int("Motif Length")
-      let step = f.t / 48
+      let step = f.t / rate
       let phrase = step / length
       let i = step % length
       let repeatPhrase = f.random(4, at: phrase) < f["Repetition"]
       let generation = repeatPhrase ? 0 : phrase
+      let useChord = i == 0 || i == length - 1 || f.random(8) >= f.macro("Tension")
+      let duration = rate * 3 / 4
+      if f.int("Algorithm") != 0 {
+        guard
+          let pitch = f.contourPitch(
+            c, position: i, length: length, generation: generation, useChord: useChord)
+        else { return [:] }
+        return f.note(pitch, duration, chordRemaining: c.remaining)
+      }
       // A bounded scale walk repeats its contour, with phrase inversion and cadences.
       var degree = 0
       for j in 0...i {
@@ -180,17 +237,21 @@ extension Registry {
       }
       if phrase % 4 == 3 { degree = -degree }
       if f.random(7) < f.variation { degree += 1 }
-      var pitch = c.scale[7 + degree]
-      if i == 0 || i == length - 1 || f.random(8) > f.macro("Tension") {
-        pitch = c.chord[(abs(degree) % 3)] + 12
-      }
+      var pitch = useChord ? c.chord[abs(degree) % c.chord.count] + 12 : c.scale[7 + degree]
       let upper = 60 + f.int("Range")
+      while pitch < 60 { pitch += 12 }
       while pitch > upper { pitch -= 12 }
       if pitch < 60 {
-        let options = c.scale.filter { (60...upper).contains($0) }
-        pitch = options.min { abs($0 - pitch) < abs($1 - pitch) } ?? 60
+        // A narrow range may exclude every octave of the selected pitch.
+        let tones = useChord ? c.chord : c.scale
+        guard
+          let replacement = (60...upper).first(where: { candidate in
+            tones.contains { $0 % 12 == candidate % 12 }
+          })
+        else { return [:] }
+        pitch = replacement
       }
-      return f.note(pitch, 36)
+      return f.note(pitch + f.octaveBase - 60, duration, chordRemaining: c.remaining)
     }
   }
 }

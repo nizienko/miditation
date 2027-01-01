@@ -1,8 +1,9 @@
-#if canImport(CoreGraphics)
-import CoreGraphics
-#endif
 import Foundation
 import MusicEngine
+
+#if canImport(CoreGraphics)
+  import CoreGraphics
+#endif
 
 /// Drawing and pointer hit testing share one transform in canvas coordinates.
 package struct PatchLayout {
@@ -15,23 +16,35 @@ package struct PatchLayout {
   private let frames: [Int: CGRect]
   private let kinds: [Int: String]
 
-  package init(_ p: Project, _ registry: Registry, zoom: CGFloat, pan: CGSize, selected: Int) {
+  package init(
+    _ p: Project, _ registry: Registry, zoom: CGFloat, pan: CGSize, selected: Int,
+    dragOffset: CGSize = .zero
+  ) {
     self.zoom = zoom
     self.registry = registry
     nodes = p.nodes.filter { $0.id == selected } + p.nodes.reversed().filter { $0.id != selected }
+    let group = p.nodes.first { $0.id == selected }?.group ?? 0
     kinds = Dictionary(uniqueKeysWithValues: p.nodes.map { ($0.id, $0.kind) })
     frames = Dictionary(
       uniqueKeysWithValues: p.nodes.map { n in
-        (
+        let moving = n.id == selected || (group != 0 && n.group == group)
+        return (
           n.id,
           CGRect(
-            x: n.x * zoom + pan.width, y: n.y * zoom + pan.height, width: Self.width * zoom,
+            x: n.x * zoom + pan.width + (moving ? dragOffset.width : 0),
+            y: n.y * zoom + pan.height + (moving ? dragOffset.height : 0), width: Self.width * zoom,
             height: Self.height * zoom)
         )
       })
   }
   package func frame(_ id: Int) -> CGRect { frames[id] ?? .zero }
   package func node(at pt: CGPoint) -> Int? { nodes.first { frame($0.id).contains(pt) }?.id }
+  package func powerButton(at pt: CGPoint) -> Int? {
+    guard let id = node(at: pt) else { return nil }
+    let rect = frame(id)
+    let side = Self.header * zoom
+    return pt.x < rect.minX + side && pt.y < rect.minY + side ? id : nil
+  }
   private func ports(_ kind: String, _ side: Side) -> [MusicEngine.Port] {
     side == .input ? registry.inputs(kind) : registry.outputs(kind)
   }

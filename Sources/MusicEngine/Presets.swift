@@ -1,7 +1,10 @@
 import Foundation
 
 extension Project {
-  package static let styles = ["Progressive Trance", "Dubstep", "Ambient", "Minimal Techno"]
+  package static let styles = [
+    "Progressive Trance", "Dubstep", "Ambient", "Minimal Techno",
+    "Pocket Garage", "Clave House", "Drifting Glass",
+  ]
   package static func demo(_ style: Int) -> Project {
     var p = Project()
     p.name = styles[style]
@@ -68,6 +71,52 @@ extension Project {
       edit(20, ["Waveform": 3, "Rate": 0.25])
       p.mix[5].mute = true
       p.mix[6].mute = true
+    case 4:
+      p.bpm = 132
+      p.key = 2
+      p.mode = 2
+      p.swing = 0.42
+      p.progression = [0, 3, 5, 4].map { Segment($0, 4, quality: .seventh) }
+      edit(2, ["Rhythm Pattern": 11, "Variation": 0])
+      edit(4, ["Rhythm Pattern": 13, "Velocity": 68])
+      edit(5, ["Rhythm": 10, "Line": 3, "Syncopation": 0, "Octave Variation": 0, "Gate": 0.92])
+      edit(6, ["Direction": 6, "Rate": 8, "Octaves": 1, "Probability": 0.68, "Velocity": 66])
+      edit(7, ["Voicing": 5, "Velocity": 52])
+      edit(8, ["Algorithm": 2, "Rate": 2, "Density": 0.48, "Motif Length": 16])
+    case 5:
+      p.bpm = 119
+      p.key = 7
+      p.mode = 5
+      p.progression = [
+        Segment(0, 8, quality: .dominant7), Segment(3, 4, quality: .add9),
+        Segment(1, 4, quality: .minor7),
+      ]
+      edit(3, ["Rhythm Pattern": 8, "Instrument": 3, "Variation": 0])
+      edit(4, ["Rhythm Pattern": 14, "Probability": 0.82])
+      edit(5, ["Rhythm": 4, "Line": 1, "Syncopation": 0, "Octave Variation": 0])
+      edit(6, ["Direction": 4, "Rate": 5, "Probability": 0.7, "Velocity": 72])
+      edit(7, ["Voicing": 4, "Note Duration": 2])
+      edit(8, ["Algorithm": 1, "Range": 24, "Density": 0.72])
+    case 6:
+      p.bpm = 84
+      p.key = 0
+      p.mode = 4
+      p.progression = [0, 1, 5, 4].map { Segment($0, 8, quality: .seventh) }
+      p.nodes.append(
+        Node(
+          "Euclidean Rhythm", 22, 35, 600,
+          [
+            "Algorithm": 3, "Steps": 13, "Hits": 5, "Refresh": 2, "Seed": 57,
+          ]))
+      p.edges += [Edge(0, .clock, 22), Edge(22, .rhythm, 4)]
+      edit(2, ["Rhythm Pattern": 7, "Velocity": 83])
+      p.mix[1].mute = true
+      edit(4, ["Instrument": 3, "Velocity": 67])
+      edit(5, ["Rhythm": 8, "Line": 4, "Syncopation": 0, "Gate": 1])
+      edit(6, ["Direction": 8, "Rate": 7, "Velocity": 62, "Gate": 0.94, "Variation": 0])
+      edit(7, ["Voicing": 6, "Note Duration": 8, "Velocity": 49])
+      edit(8, ["Algorithm": 4, "Motif Length": 12, "Rate": 5, "Density": 0.56, "Range": 25])
+      edit(20, ["Rate": 0.05, "Depth": 0.45])
     default: break
     }
     return p

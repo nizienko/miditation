@@ -8,17 +8,23 @@ package let ppq = 96
 package struct Segment: Codable {
   package var degree: Int
   package var beats: Int
-  package init(_ d: Int, _ b: Int = 4) {
+  package var quality: ChordQuality
+  package init(_ d: Int, _ b: Int = 4, quality: ChordQuality = .triad) {
     degree = d
     beats = b
+    self.quality = quality
+  }
+  package init(from decoder: Decoder) throws {
+    let fields = try decoder.container(keyedBy: CodingKeys.self)
+    degree = try fields.decode(Int.self, forKey: .degree)
+    beats = try fields.decode(Int.self, forKey: .beats)
+    quality = try fields.decodeIfPresent(ChordQuality.self, forKey: .quality) ?? .triad
   }
 }
 package struct Context: Equatable {
   package let index, root, remaining: Int
   package let chord, scale: [Int]
-  package var name: String {
-    keys[root % 12] + (chord[2] - root == 6 ? "°" : chord[1] - root == 3 ? "m" : "")
-  }
+  package let name: String
 }
 package enum Port: String, Codable, CaseIterable {
   case clock, harmony, chord, notes, rhythm, modulation, midi
@@ -33,8 +39,19 @@ package struct Node: Codable, Identifiable {
   package var group = 0
   package var device: Int32?
   package var values: [String: Double] = [:]
-  package var links: [String: String] = [:]
-  package var target = ""
+  // Reuse the original MIDI Output setting, including patches that omit it.
+  package var enabled: Bool {
+    get { (values["Enabled"] ?? 1) >= 0.5 }
+    set { values["Enabled"] = newValue ? nil : 0 }
+  }
+  // Missing in older files. Preserve existing modulation sweeps until disconnected.
+  var legacyChoices: [String]? = []
+  package var links: [String: String] = [:] {
+    didSet { legacyChoices?.removeAll { links[$0] == nil && target != $0 } }
+  }
+  package var target = "" {
+    didSet { legacyChoices?.removeAll { links[$0] == nil && target != $0 } }
+  }
   package init(
     _ kind: String, _ id: Int, _ x: Double = 0, _ y: Double = 0, _ values: [String: Double] = [:]
   ) {
@@ -61,34 +78,45 @@ package struct Project: Codable {
   package var version = 1, name = "Untitled", seed = 42
   package var bpm = 132.0, beats = 4, unit = 4, swing = 0.0, sync = false
   package var key = 9, mode = 1, fixed = false
-  package var progression = [Segment(0), Segment(5), Segment(2), Segment(6)]
+  package var progression = Project.opening + Project.continuation
   package var nodes = [Node("Clock", 0, 35, 55), Node("Harmony", 1, 35, 355)]
   package var edges: [Edge] = []
   package var device: Int32 = 0
   package var mix = Array(repeating: Strip(), count: 16)
-  package var global = Dictionary(uniqueKeysWithValues: macros.map { ($0, 0.5) })
+  package var global = Dictionary(
+    uniqueKeysWithValues: (macros + ["Cohesion"]).map { ($0, $0 == "Tension" ? 0.0 : 0.5) })
+  // Not a linkable macro. Older projects retain the original independent voices.
+  package var cohesion: Double {
+    get { global["Cohesion"] ?? 0 }
+    set { global["Cohesion"] = newValue }
+  }
   package init() {}
   package var beat: Int { 384 / unit }
   package var bar: Int { beat * beats }
+  package var disabledNodes: Set<Int> { Set(nodes.filter { !$0.enabled }.map(\.id)) }
   package var interval: Double { 60 / bpm / 96 }
   package func audible(_ c: Int) -> Bool {
     !mix[c].mute && (mix[c].solo || !mix.contains { $0.solo })
   }
-  package func context(_ tick: Int) -> Context {
+  package var scale: [Int] {
     let pattern = [2, 2, 1, 2, 2, 2, 1]
     let start = [0, 5, 1, 2, 3, 4, 6][mode]
     var scale = [48 + key]
     for i in 0..<14 { scale.append(scale[i] + pattern[(start + i) % 7]) }
+    return scale
+  }
+  package func context(_ tick: Int) -> Context {
     var left = fixed ? tick % bar : tick % (progression.reduce(0) { $0 + $1.beats } * beat)
     var i = 0
     while !fixed && left >= progression[i].beats * beat {
       left -= progression[i].beats * beat
       i += 1
     }
-    let d = progression[i].degree
+    let scale = self.scale
+    let chord = progression[i].quality.chord(scale, degree: progression[i].degree)
     return Context(
-      index: i, root: scale[d], remaining: (fixed ? bar : progression[i].beats * beat) - left,
-      chord: [scale[d], scale[d + 2], scale[d + 4]], scale: scale)
+      index: i, root: chord.pitches[0], remaining: (fixed ? bar : progression[i].beats * beat) - left,
+      chord: chord.pitches, scale: scale, name: chord.name)
   }
 }
 package enum PatchError: Error, LocalizedError {

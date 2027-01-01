@@ -2,6 +2,8 @@ import Foundation
 
 package struct Telemetry {
   package var tick = 0
+  package var performance = Performance()
+  package var disabledNodes = Set<Int>()
   package var activity = [Int: Int]()
   package var levels = [Int: Double]()
   package var pattern = Array(repeating: Array(repeating: 0, count: 16), count: 16)
@@ -39,10 +41,10 @@ package final class Player: @unchecked Sendable {
     self.send = send
     self.report = report
   }
-  package func play(_ p: Project) {
+  package func play(_ p: Project, prepared: Performance = Performance()) {
     queue.async { [self] in
       guard timer == nil else { return }
-      do { engine = try Engine(p) } catch {
+      do { engine = try Engine(p, prepared: prepared) } catch {
         report(telemetry, false, error.localizedDescription)
         return
       }
@@ -72,11 +74,22 @@ package final class Player: @unchecked Sendable {
       deadline += e.project.interval
     }
     if now - lastReport >= 1 / 25.0 {
+      telemetry.performance = e.performance
       telemetry.activity = e.activity
+      telemetry.disabledNodes = e.disabledNodes
       telemetry.levels = e.levels
       report(telemetry, true, nil)
       lastReport = now
     }
+  }
+  package func editQueue(_ edit: QueueEdit) {
+    queue.async { [self] in engine?.editQueue(edit) }
+  }
+  package func setCohesion(_ amount: Double) {
+    queue.async { [self] in engine?.setCohesion(amount) }
+  }
+  package func setAutoFill(_ interval: Int) {
+    queue.async { [self] in engine?.setAutoFill(interval) }
   }
   package func update(_ p: Project) {
     queue.async { [self] in
@@ -92,6 +105,7 @@ package final class Player: @unchecked Sendable {
     let batch = engine?.stop(panic: panic) ?? []
     let error = send(batch)
     telemetry.record(batch, tick: telemetry.tick)
+    telemetry.performance = Performance()
     engine = nil
     report(telemetry, false, reason ?? error)
   }

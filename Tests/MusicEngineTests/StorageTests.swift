@@ -4,7 +4,7 @@ import XCTest
 
 final class StorageTests: XCTestCase {
   func testRoundTrip() throws {
-    XCTAssertEqual(Project.styles.count, 4)
+    XCTAssertEqual(Project.styles.count, 7)
     for i in Project.styles.indices {
       let p = Project.demo(i)
       let copy = try Project.open(p.json())

@@ -4,7 +4,7 @@ import MusicEngine
 import SwiftUI
 
 @main struct MiditationApp: App {
-  @StateObject private var studio = Studio()
+  @State private var studio = Studio()
   var body: some Scene {
     Window("Miditation", id: "studio") {
       Workspace(s: studio).preferredColorScheme(.dark)
@@ -25,8 +25,7 @@ import SwiftUI
   }
 }
 struct Workspace: View {
-  @ObservedObject var s: Studio
-  @State private var search = ""
+  @Bindable var s: Studio
   var body: some View {
     VStack(spacing: 0) {
       header.padding(14)
@@ -35,7 +34,7 @@ struct Workspace: View {
         Perform(s: s)
       } else {
         HStack(spacing: 0) {
-          library.frame(width: 195)
+          Library(s: s, name: s.project.name).frame(width: 195)
           Divider()
           Patch(s: s)
           Divider()
@@ -43,7 +42,7 @@ struct Workspace: View {
         }
       }
       Divider()
-      monitor.padding(12)
+      Monitor(s: s).padding(12)
     }.background(Color.panel).tint(Color.mintSignal)
   }
   var header: some View {
@@ -56,9 +55,9 @@ struct Workspace: View {
       }.buttonStyle(.borderedProminent).foregroundStyle(.black)
       Stepper("\(Int(s.project.bpm)) BPM", value: $s.project.bpm, in: 30...300).fixedSize()
       Divider().frame(height: 24)
-      Text(s.context.name).font(.title.bold()).foregroundStyle(Color.mintSignal)
+      Text(s.chordName).font(.title.bold()).foregroundStyle(Color.mintSignal)
       Text(keys[s.project.key] + " " + scales[s.project.mode])
-      Text(position).monospacedDigit()
+      Position(s: s)
       Spacer()
       Button(s.perform ? "Patch" : "Perform") { s.perform.toggle() }
       Circle().fill(s.missing ? Color.red : Color.mintSignal).frame(width: 8, height: 8)
@@ -68,17 +67,18 @@ struct Workspace: View {
       Button("Panic") { s.stop(true) }.tint(.red).keyboardShortcut(".", modifiers: .command)
     }
   }
-  var position: String {
-    let t = s.live.tick
-    return String(
-      format: "%03d · %02d · %02d", t / s.project.bar + 1, t % s.project.bar / s.project.beat + 1,
-      t % s.project.beat)
-  }
-  var library: some View {
+}
+
+private struct Library: View {
+  let s: Studio
+  let name: String
+  @State private var search = ""
+
+  var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 10) {
         FileMenu(s: s)
-        Text(s.project.name + (s.dirty ? " •" : "")).font(.headline)
+        Text(name + (s.dirty ? " •" : "")).font(.headline)
         Text("PROJECTS").font(.caption).foregroundStyle(.secondary)
         ForEach(s.recent, id: \.self) { url in
           Button(url.deletingPathExtension().lastPathComponent) { s.open(url) }.buttonStyle(.plain)
@@ -113,7 +113,23 @@ struct Workspace: View {
       }.padding(14)
     }
   }
-  var monitor: some View {
+}
+
+private struct Position: View {
+  let s: Studio
+  var body: some View { Text(position).monospacedDigit() }
+  var position: String {
+    let t = s.live.tick
+    return String(
+      format: "%03d · %02d · %02d", t / s.project.bar + 1, t % s.project.bar / s.project.beat + 1,
+      t % s.project.beat)
+  }
+}
+
+private struct Monitor: View {
+  let s: Studio
+  var body: some View {
+    let live = s.live
     HStack(spacing: 18) {
       VStack(alignment: .leading) {
         Text(s.playing ? "●  RUNNING" : "○  STOPPED").foregroundStyle(Color.mintSignal)
@@ -123,7 +139,7 @@ struct Workspace: View {
       ForEach(0..<16, id: \.self) { i in
         VStack {
           Capsule().fill(
-            s.playing && s.live.tick - s.live.last[i] < 26
+            s.playing && live.tick - live.last[i] < 26
               ? Color.mintSignal : Color.gray.opacity(0.24)
           ).frame(height: 5)
           Text("\(i+1)")
@@ -132,7 +148,7 @@ struct Workspace: View {
       Divider().frame(height: 40)
       VStack(alignment: .leading) {
         Text("MIDI MONITOR").foregroundStyle(.secondary)
-        ForEach(Array(s.live.log.prefix(3).indices), id: \.self) { i in Text(s.live.log[i]) }
+        ForEach(live.log.prefix(3).indices, id: \.self) { i in Text(live.log[i]) }
       }.frame(width: 200, height: 63, alignment: .topLeading)
     }.font(.caption.monospaced())
   }

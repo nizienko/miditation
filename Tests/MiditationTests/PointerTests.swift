@@ -42,6 +42,16 @@ final class PointerTests: XCTestCase {
         eventNumber: 1, clickCount: 1, pressure: 1)!
     }
     let initial = studio.project.edges
+    let power = CGPoint(x: body.minX + 15 * studio.zoom, y: body.minY + 15 * studio.zoom)
+    view.mouseDown(with: event(.leftMouseDown, power))
+    view.mouseUp(with: event(.leftMouseUp, power))
+    XCTAssertEqual(studio.selected, 11)
+    XCTAssertEqual(studio.node?.enabled, false)
+    XCTAssertEqual(studio.layout.frame(11), body)
+    view.mouseDown(with: event(.leftMouseDown, power))
+    view.mouseUp(with: event(.leftMouseUp, power))
+    XCTAssertEqual(studio.node?.enabled, true)
+    XCTAssertEqual(studio.project.edges, initial)
     view.mouseDown(with: event(.leftMouseDown, source))
     view.mouseDragged(with: event(.leftMouseDragged, drop))
     XCTAssertEqual(studio.project.edges, initial)
@@ -73,5 +83,26 @@ final class PointerTests: XCTestCase {
     view.mouseDown(with: event(.leftMouseDown, input, .option))
     view.mouseUp(with: event(.leftMouseUp, input, .option))
     XCTAssertFalse(studio.project.edges.contains(MusicEngine.Edge(3, .notes, 11)))
+
+    // Both the preview and the final coordinates include the group's movement at this zoom.
+    for i in studio.project.nodes.indices where [2, 11].contains(studio.project.nodes[i].id) {
+      studio.project.nodes[i].group = 1
+    }
+    let start = studio.layout.frame(2)
+    let moved = CGPoint(x: drop.x + 17, y: drop.y + 34)
+    studio.dirty = false
+    view.mouseDown(with: event(.leftMouseDown, drop))
+    view.mouseDragged(with: event(.leftMouseDragged, moved))
+    XCTAssertFalse(studio.dirty)
+    XCTAssertEqual(studio.layout.frame(2), start.offsetBy(dx: 17, dy: 34))
+    view.cancelOperation(nil)
+    XCTAssertEqual(studio.layout.frame(2), start)
+    view.mouseDown(with: event(.leftMouseDown, drop))
+    view.mouseDragged(with: event(.leftMouseDragged, moved))
+    view.mouseUp(with: event(.leftMouseUp, moved))
+    XCTAssertTrue(studio.dirty)
+    XCTAssertEqual(studio.dragOffset, .zero)
+    XCTAssertEqual(studio.layout.frame(11), body.offsetBy(dx: 17, dy: 34))
+    XCTAssertEqual(studio.layout.frame(2), start.offsetBy(dx: 17, dy: 34))
   }
 }

@@ -3,11 +3,12 @@ import Foundation
 struct Note {
   var pitch, velocity, duration: Int
   var delay = 0
+  var chordRemaining: Int?
 }
 enum Signal {
   case clock(Int)
   case harmony(Context)
-  case chord([Int])
+  case chord([Int], remaining: Int)
   case notes([Note])
   case rhythm(Int)
   case modulation(Double)
@@ -20,6 +21,8 @@ struct Frame {
   let p: Project, n: Node, t: Int, seconds: Double
   let inputs: [Port: Signal]
   let values: [String: Double]
+  let section: LiveSection?
+  let alternateArp: Bool
   subscript(_ name: String) -> Double { values[name] ?? 0 }
   func int(_ key: String) -> Int { Int(self[key].rounded()) }
   var context: Context? {
@@ -55,7 +58,7 @@ package struct Registry {
     blocks["Clock"] = Block(.source, [], [.clock]) { f, _ in [.clock: .clock(f.t)] }
     blocks["Harmony"] = Block(.source, [], [.harmony, .chord]) { f, _ in
       let c = f.p.context(f.t)
-      return [.harmony: .harmony(c), .chord: .chord(c.chord)]
+      return [.harmony: .harmony(c), .chord: .chord(c.chord, remaining: c.remaining)]
     }
     blocks["Transpose"] = Block(
       .processor, [.notes], [.notes], [Parameter("Semitones", 12, -36...36, 1)]
@@ -74,12 +77,12 @@ package struct Registry {
       .output, [.notes], [.midi],
       [
         Parameter("Channel", 1, 1...16, 1), Parameter("Transpose", 0, -36...36, 1),
-        Parameter("Velocity Scale", 1, 0...2), Parameter("Enabled", 1, 0...1, 1),
+        Parameter("Velocity Scale", 1, 0...2),
         Parameter("Program", -1, -1...127, 1),
       ]
     ) { f, s in
       let c = f.int("Channel") - 1
-      guard f.int("Enabled") == 1, f.p.audible(c) else { return [:] }
+      guard f.p.audible(c) else { return [:] }
       var messages = [Message]()
       let program = f.int("Program")
       if program >= 0 && s.last != program {
@@ -93,11 +96,15 @@ package struct Registry {
             Double(note.velocity) * f["Velocity Scale"] * f.p.mix[c].volume
               * (0.6 + 0.8 * f.p.global["Energy"]!))
           guard (0...127).contains(pitch), velocity > 0 else { continue }
-          let delay = (f.t / 24) % 2 == 1 ? Int(f.p.swing * 12) : 0
+          let delay = Conductor.delay(note, frame: f)
+          // Swing shifts the attack, but the chord still ends on the grid.
+          var duration = max(1, note.duration)
+          if let remaining = note.chordRemaining, !f.p.fixed, f.p.progression.count > 1 {
+            guard delay < remaining else { continue }
+            duration = min(duration, remaining - delay)
+          }
           messages.append(
-            Message(
-              f.device, f.n.id, [144 + c, pitch, min(127, velocity)], max(1, note.duration),
-              note.delay + delay))
+            Message(f.device, f.n.id, [144 + c, pitch, min(127, velocity)], duration, delay))
         }
       }
       return messages.isEmpty ? [:] : [.midi: .midi(messages)]

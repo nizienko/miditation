@@ -2,7 +2,13 @@ import Foundation
 
 extension Project {
   package static func open(_ data: Data) throws -> Project {
-    let p = try JSONDecoder().decode(Project.self, from: data)
+    var p = try JSONDecoder().decode(Project.self, from: data)
+    for i in p.nodes.indices where p.nodes[i].legacyChoices == nil {
+      let node = p.nodes[i]
+      p.nodes[i].legacyChoices = node.originalChoiceLimits.keys.filter {
+        node.links[$0] != nil || node.target == $0
+      }.sorted()
+    }
     _ = try Registry().compile(p)
     return p
   }

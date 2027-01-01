@@ -53,6 +53,6 @@ def check(path, bars):
 
 
 files = sorted(Path("dist/Demos").glob("*.mid"))
-assert len(files) == 4
+assert len(files) == 7
 for path in files:
     check(path, int(sys.argv[1]) if len(sys.argv) > 1 else 16)
