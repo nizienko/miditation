@@ -10,7 +10,7 @@
 
 For each stage add regression cases under Tests/MusicEngineTests, run swift build and swift test, parse the Mac sources on Linux and commit. Require a separate macOS build and physical acceptance pass.
 
-- [ ] 1. In Sources/MusicEngine implement Project, Registry, Engine and Scheduler. Check meter, chord looping, port types, cycle rejection, retriggers and Stop. Start with a virtual sink.
+- [x] 1. In Sources/MusicEngine implement Project, Registry, Engine and Scheduler. Check meter, chord looping, port types, cycle rejection, retriggers and Stop. Start with a virtual sink.
 - [ ] 2. Add Generators and Presets. Check Euclidean counts, chord following and repeatable seven-channel Progressive Trance output.
 - [ ] 3. In Sources/Miditation add the serial player, Core MIDI adapter and SwiftUI patch editor. Check live edits and invalid graph handling. On Mac verify dragging, wiring and hot unplug.
 - [ ] 4. Add LFO, bounded CC output and performance controls. Compare seeded runs under each macro and verify mute releases.
