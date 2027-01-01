@@ -50,6 +50,7 @@ package struct Registry {
   package func params(_ k: String) -> [Parameter] { blocks[k]!.params }
   package var kinds: [String] { blocks.keys.sorted() }
   package init() {
+    generators()
     blocks["Clock"] = Block(.source, [], [.clock]) { f, _ in [.clock: .clock(f.t)] }
     blocks["Harmony"] = Block(.source, [], [.harmony, .chord]) { f, _ in
       let c = f.p.context(f.t)
