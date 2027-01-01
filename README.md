@@ -1,4 +1,4 @@
-<img src="Assets/Miditation.png" width="112" alt="Miditation icon">
+<img src="Assets/Miditation.png?v=2" width="112" alt="Miditation’s pink patch cable icon">
 
 # miditation
 
