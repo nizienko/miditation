@@ -4,7 +4,12 @@ import SwiftUI
 final class Studio: ObservableObject {
   let registry = Registry()
   let midi = MIDI()
-  @Published var project = Project.demo(0) { didSet { if playing { player.update(project) } } }
+  @Published var project = Project.demo(0) {
+    didSet {
+      dirty = true
+      if playing { player.update(project) }
+    }
+  }
   @Published var live = Telemetry()
   @Published var playing = false
   @Published var names = [Int32: String]()
@@ -15,6 +20,11 @@ final class Studio: ObservableObject {
   @Published var pan = CGSize.zero
   @Published var perform = false
   @Published var file: URL?
+  @Published var exportBars = 16
+  @Published var dirty = false
+  @Published var recent = (UserDefaults.standard.stringArray(forKey: "recent") ?? []).map {
+    URL(fileURLWithPath: $0)
+  }
   lazy var player = Player(send: { [midi] batch in midi.send(batch) }) {
     [weak self] snapshot, running, reason in
     DispatchQueue.main.async {
@@ -58,6 +68,7 @@ final class Studio: ObservableObject {
     selected = p.nodes.first { $0.kind == "Harmony" }?.id ?? 0
     wire = nil
     file = url
+    dirty = false
     live = Telemetry()
     pan = .zero
     zoom = 0.76

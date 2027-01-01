@@ -1,0 +1,23 @@
+name: Build Miditation
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: swift build && swift test
+      - run: ./scripts/package.sh
+      - run: swift run -c release Render
+      - run: python3 scripts/check_midi.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Miditation-macOS
+          path: |
+            dist/Miditation-macOS.zip
+            dist/Demos/
+          if-no-files-found: error
+          retention-days: 30

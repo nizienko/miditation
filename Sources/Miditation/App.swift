@@ -75,10 +75,14 @@ struct Workspace: View {
   var library: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 10) {
-        Text(s.project.name).font(.headline)
+        FileMenu(s: s)
+        Text(s.project.name + (s.dirty ? " •" : "")).font(.headline)
         Text("PROJECTS").font(.caption).foregroundStyle(.secondary)
+        ForEach(s.recent, id: \.self) { url in
+          Button(url.deletingPathExtension().lastPathComponent) { s.open(url) }.buttonStyle(.plain)
+        }
         ForEach(Project.styles.indices, id: \.self) { i in
-          Button(Project.styles[i]) { s.load(.demo(i)) }.buttonStyle(.plain)
+          Button(Project.styles[i]) { s.replace(.demo(i)) }.buttonStyle(.plain)
         }
         Divider()
         TextField("Search blocks", text: $search).textFieldStyle(.roundedBorder)

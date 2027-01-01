@@ -2,6 +2,7 @@
 import PackageDescription
 var targets: [Target] = [
     .target(name: "MusicEngine"),
+    .executableTarget(name:"Render",dependencies:["MusicEngine"]),
     .testTarget(name: "MusicEngineTests", dependencies: ["MusicEngine"])
 ]
 #if os(macOS)
