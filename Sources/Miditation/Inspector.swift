@@ -37,7 +37,7 @@ struct Inspector: View {
               Text("#\(e.from)  →  #\(e.to)  ·  " + e.port.rawValue).foregroundStyle(
                 tintFor(e.port))
               Spacer()
-              Button("×") { s.project.edges.removeAll { $0 == e } }
+              Button("×") { s.disconnect(e) }.help("Disconnect")
             }
           }
           Text(

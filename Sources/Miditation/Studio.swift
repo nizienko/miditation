@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import MusicEngine
+import PatchKit
 import SwiftUI
 
 final class Studio: ObservableObject {
@@ -17,7 +18,9 @@ final class Studio: ObservableObject {
   @Published var names = [Int32: String]()
   @Published var warning = ""
   @Published var selected = 1
-  @Published var wire: MusicEngine.Edge?
+  @Published var wire: Cable?
+  @Published var pointer: CGPoint?
+  @Published var hover: Jack?
   @Published var zoom = 0.76
   @Published var pan = CGSize.zero
   @Published var perform = false
@@ -96,23 +99,37 @@ final class Studio: ObservableObject {
     project = p
     selected = p.nodes[0].id
   }
-  func input(_ port: MusicEngine.Port, _ id: Int) {
-    var p = project
-    p.edges.removeAll { $0.to == id && $0.port == port }
-    if let w = wire {
-      guard w.port == port else {
-        warning = "Choose a matching " + w.port.rawValue + " input"
-        return
-      }
-      p.edges.append(MusicEngine.Edge(w.from, port, id))
-    }
+  var layout: PatchLayout {
+    PatchLayout(project, registry, zoom: zoom, pan: pan, selected: selected)
+  }
+
+  func cancelCable() {
+    wire = nil
+    pointer = nil
+    hover = nil
+  }
+
+  func connect(_ cable: Cable, _ jack: Jack) {
+    defer { cancelCable() }
     do {
-      _ = try Engine(p)
-      project = p
-      wire = nil
-      warning = ""
+      let updated = try cable.connect(jack, in: project, registry)
+      if updated.edges != project.edges { project = updated }
+      selected = jack.node
     } catch { warning = error.localizedDescription }
   }
+
+  func disconnect(_ edge: MusicEngine.Edge) {
+    cancelCable()
+    project.edges.removeAll { $0 == edge }
+  }
+
+  func blockTitle(_ id: Int) -> String {
+    guard let n = project.nodes.first(where: { $0.id == id }) else { return "#\(id)" }
+    let suffix =
+      registry.category(n.kind) == .output ? " · Ch \(Int(n.values["Channel"] ?? 1))" : ""
+    return "\(n.kind) #\(id)" + suffix
+  }
+
   func move(_ id: Int, _ delta: CGSize) {
     guard let n = project.nodes.first(where: { $0.id == id }) else { return }
     var p = project
