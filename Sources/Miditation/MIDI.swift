@@ -56,11 +56,10 @@ final class MIDI {
       let result = withUnsafeMutablePointer(to: &packets) { list -> OSStatus in
         let cursor = MIDIPacketListInit(list)
         return m.bytes.withUnsafeBufferPointer { bytes -> OSStatus in
-          guard
-            MIDIPacketListAdd(
-              list, MemoryLayout<MIDIPacketList>.size, cursor, 0, bytes.count, bytes.baseAddress!)
-              != nil
-          else { return -1 }
+          // One short MIDI 1.0 message fits in the inline packet buffer.
+          guard (1...3).contains(bytes.count), let data = bytes.baseAddress else { return -1 }
+          _ = MIDIPacketListAdd(
+            list, MemoryLayout<MIDIPacketList>.size, cursor, 0, bytes.count, data)
           return MIDISend(port, endpoint, list)
         }
       }

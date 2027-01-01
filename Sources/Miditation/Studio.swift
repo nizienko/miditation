@@ -17,7 +17,7 @@ final class Studio: ObservableObject {
   @Published var names = [Int32: String]()
   @Published var warning = ""
   @Published var selected = 1
-  @Published var wire: Edge?
+  @Published var wire: MusicEngine.Edge?
   @Published var zoom = 0.76
   @Published var pan = CGSize.zero
   @Published var perform = false
@@ -104,7 +104,7 @@ final class Studio: ObservableObject {
         warning = "Choose a matching " + w.port.rawValue + " input"
         return
       }
-      p.edges.append(Edge(w.from, port, id))
+      p.edges.append(MusicEngine.Edge(w.from, port, id))
     }
     do {
       _ = try Engine(p)

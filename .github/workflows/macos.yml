@@ -21,3 +21,11 @@ jobs:
             dist/Demos/
           if-no-files-found: error
           retention-days: 30
+      - name: Smoke test the packaged app
+        run: |
+          ditto -x -k dist/Miditation-macOS.zip "$RUNNER_TEMP/launch"
+          "$RUNNER_TEMP/launch/Miditation.app/Contents/MacOS/Miditation" &
+          pid=$!
+          sleep 6
+          kill -0 "$pid"
+          kill -TERM "$pid"

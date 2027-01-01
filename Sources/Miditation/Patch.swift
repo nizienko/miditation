@@ -122,7 +122,7 @@ struct Patch: View {
       ForEach(ports, id: \.self) { port in
         Button {
           s.selected = n.id
-          if output { s.wire = Edge(n.id, port, n.id) } else { s.input(port, n.id) }
+          if output { s.wire = MusicEngine.Edge(n.id, port, n.id) } else { s.input(port, n.id) }
         } label: {
           HStack(spacing: 5) {
             if output { Text(port.rawValue) }

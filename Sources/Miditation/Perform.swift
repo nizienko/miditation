@@ -109,7 +109,7 @@ struct ScopeView: View {
       n.kind == "MIDI Output"
       ? n
       : s.project.nodes.first { a in
-        a.kind == "MIDI Output" && s.project.edges.contains(Edge(n.id, .notes, a.id))
+        a.kind == "MIDI Output" && s.project.edges.contains(MusicEngine.Edge(n.id, .notes, a.id))
       }
     guard let out else { return nil }
     return Int(out.values["Channel"] ?? 1) - 1
