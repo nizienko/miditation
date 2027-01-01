@@ -47,6 +47,7 @@ package final class Engine {
   var incoming: [Int: [Edge]]
   var state = [Int: Memory]()
   var scheduler = Scheduler()
+  var budgets = [Int32: Budget]()
   package private(set) var tick = 0, seconds = 0.0, project: Project
   package private(set) var activity = [Int: Int]()
   package private(set) var levels = [Int: Double]()
@@ -122,7 +123,11 @@ package final class Engine {
         activity[n.id] = tick
       }
       if case .modulation(let x) = out[.modulation] { levels[n.id] = x }
-      if case .midi(let batch) = out[.midi] { events += batch }
+      if case .midi(let batch) = out[.midi] {
+        for m in batch where budgets[m.device, default: Budget()].allow(m, at: seconds) {
+          events.append(m)
+        }
+      }
     }
     defer {
       tick += 1
@@ -143,6 +148,7 @@ package final class Engine {
     tick = 0
     seconds = 0
     scheduler = Scheduler()
+    budgets = [:]
     state = [:]
     activity = [:]
     levels = [:]

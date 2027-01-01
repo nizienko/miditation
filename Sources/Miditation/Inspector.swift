@@ -19,6 +19,7 @@ struct Inspector: View {
               }
             }
           }
+          ScopeView(s: s, n: n)
           let params = s.registry.params(n.kind)
           ForEach(params, id: \.name) { p in control(n, p) }
           if s.registry.inputs(n.kind).contains(.modulation) {

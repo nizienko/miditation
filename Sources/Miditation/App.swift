@@ -29,12 +29,16 @@ struct Workspace: View {
     VStack(spacing: 0) {
       header.padding(14)
       Divider()
-      HStack(spacing: 0) {
-        library.frame(width: 195)
-        Divider()
-        Patch(s: s)
-        Divider()
-        Inspector(s: s).frame(width: 268)
+      if s.perform {
+        Perform(s: s)
+      } else {
+        HStack(spacing: 0) {
+          library.frame(width: 195)
+          Divider()
+          Patch(s: s)
+          Divider()
+          Inspector(s: s).frame(width: 268)
+        }
       }
       Divider()
       monitor.padding(12)
@@ -54,6 +58,7 @@ struct Workspace: View {
       Text(keys[s.project.key] + " " + scales[s.project.mode])
       Text(position).monospacedDigit()
       Spacer()
+      Button(s.perform ? "Patch" : "Perform") { s.perform.toggle() }
       Circle().fill(s.missing ? Color.red : Color.mintSignal).frame(width: 8, height: 8)
       Picker("MIDI", selection: $s.project.device) {
         ForEach(s.names.keys.sorted(), id: \.self) { d in Text(s.names[d] ?? "").tag(d) }

@@ -21,6 +21,8 @@ extension Project {
       p.edges += [Edge(0, .clock, 2 + i), Edge(2 + i, .notes, 10 + i)]
       if i >= 3 { p.edges.append(Edge(1, i == 4 ? .chord : .harmony, 2 + i)) }
     }
+    p.nodes += [Node("LFO", 20, 315, 842), Node("MIDI CC Output", 21, 610, 842, ["Channel": 4])]
+    p.edges += [Edge(0, .clock, 20), Edge(20, .modulation, 21)]
     return p
   }
 }

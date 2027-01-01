@@ -51,6 +51,7 @@ package struct Registry {
   package var kinds: [String] { blocks.keys.sorted() }
   package init() {
     generators()
+    modulation()
     blocks["Clock"] = Block(.source, [], [.clock]) { f, _ in [.clock: .clock(f.t)] }
     blocks["Harmony"] = Block(.source, [], [.harmony, .chord]) { f, _ in
       let c = f.p.context(f.t)
