@@ -6,8 +6,10 @@ import SwiftUI
 /// A single event surface keeps a drag captured across node boundaries and zoom levels.
 struct PatchPointer: NSViewRepresentable {
   let studio: Studio
-  func makeNSView(context: Context) -> PointerView { PointerView(studio) }
-  func updateNSView(_ view: PointerView, context: Context) {}
+  func makeNSView(context: NSViewRepresentableContext<PatchPointer>) -> PointerView {
+    PointerView(studio)
+  }
+  func updateNSView(_ view: PointerView, context: NSViewRepresentableContext<PatchPointer>) {}
 }
 
 final class PointerView: NSView {
