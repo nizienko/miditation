@@ -74,25 +74,43 @@ package final class Engine {
     if tick > 0 && p.sync && (!old.sync || p.device != old.device) {
       messages.append(Message(p.device, -1, [250]))
     }
-    let routingChanged = p.edges != old.edges || p.device != old.device
-    let changed = Set(
-      p.nodes.filter { n in
-        guard let prev = old.nodes.first(where: { $0.id == n.id }) else { return true }
-        return prev.device != n.device || prev.values["Channel"] != n.values["Channel"]
-          || prev.values["Enabled"] != n.values["Enabled"]
-          || prev.values["CC Number"] != n.values["CC Number"] || prev.kind != n.kind
-      }.map(\.id))
-    for id in changed { state[id] = nil }
+    // Invalidate only descendants of changed connections. Editing a drum
+    // cable must not cut off sustained chords on a different branch.
+    let nextInputs = Dictionary(grouping: p.edges, by: \.to)
+    let previous = Dictionary(uniqueKeysWithValues: old.nodes.map { ($0.id, $0) })
+    var changed = Set(old.nodes.map(\.id)).subtracting(p.nodes.map(\.id))
+    for n in sorted {
+      guard let prev = previous[n.id] else {
+        changed.insert(n.id)
+        continue
+      }
+      let inputs = nextInputs[n.id] ?? []
+      let upstream =
+        inputs != (incoming[n.id] ?? []) || inputs.contains { changed.contains($0.from) }
+      let newHarmony = n.kind == "Harmony" && p.context(tick) != old.context(tick)
+      let redirected =
+        registry.category(n.kind) == .output
+        && (prev.device ?? old.device) != (n.device ?? p.device)
+      let controls = ["Channel", "CC Number", "Enabled"]
+      let rerouted = controls.contains { prev.values[$0] != n.values[$0] }
+      if upstream || newHarmony || redirected || rerouted || prev.kind != n.kind {
+        changed.insert(n.id)
+      }
+    }
+    for id in changed {
+      state[id] = nil
+      activity[id] = nil
+      levels[id] = nil
+    }
     func cancel(_ m: Message) -> Bool {
-      routingChanged || changed.contains(m.source) || !p.audible(m.channel)
-        || p.mix[m.channel].volume == 0
+      changed.contains(m.source) || !p.audible(m.channel) || p.mix[m.channel].volume == 0
     }
     messages += scheduler.lift(where: cancel)
     messages += scheduler.release(where: cancel)
     for k in Array(scheduler.pending.keys) { scheduler.pending[k]?.removeAll(where: cancel) }
     project = p
     order = sorted
-    incoming = Dictionary(grouping: p.edges, by: \.to)
+    incoming = nextInputs
     return messages
   }
   package func next() -> [Message] {
@@ -105,13 +123,16 @@ package final class Engine {
     for n in order {
       let b = registry.blocks[n.kind]!
       var inputs = [Port: Signal]()
-      for e in incoming[n.id] ?? [] { inputs[e.port] = signals[e.from]?[e.port] }
+      for e in incoming[n.id] ?? [] {
+        inputs[e.port] = signals[e.from]?[e.port]
+        if e.port == .rhythm && inputs[.rhythm] == nil { inputs[.rhythm] = .rhythm(0) }
+      }
       if b.inputs.contains(.clock) && inputs[.clock] == nil { continue }
       var v = [String: Double]()
       for param in b.params {
         let k = param.name
         v[k] = n.values[k] ?? param.initial
-        if let link = n.links[k], let x = project.global[link] {
+        if param.linkable, let link = n.links[k], let x = project.global[link] {
           v[k] = param.range.lowerBound + x * (param.range.upperBound - param.range.lowerBound)
         }
         if k == n.target, case .modulation(let x) = inputs[.modulation] {

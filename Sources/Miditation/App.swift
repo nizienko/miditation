@@ -44,7 +44,7 @@ struct Workspace: View {
       }
       Divider()
       monitor.padding(12)
-    }.background(Color.panel).tint(.mintSignal)
+    }.background(Color.panel).tint(Color.mintSignal)
   }
   var header: some View {
     HStack(spacing: 14) {

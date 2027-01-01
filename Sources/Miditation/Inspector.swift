@@ -66,15 +66,17 @@ struct Inspector: View {
           Text(value.wrappedValue, format: .number.precision(.fractionLength(p.step == 1 ? 0 : 2)))
             .monospacedDigit().foregroundStyle(Color.mintSignal)
         }
-        Menu(n.links[p.name] ?? "Link") {
-          ForEach(["None"] + macros, id: \.self) { m in
-            Button(m) {
-              if let i = s.project.nodes.firstIndex(where: { $0.id == n.id }) {
-                s.project.nodes[i].links[p.name] = m == "None" ? nil : m
+        if p.linkable {
+          Menu(n.links[p.name] ?? "Link") {
+            ForEach(["None"] + macros, id: \.self) { m in
+              Button(m) {
+                if let i = s.project.nodes.firstIndex(where: { $0.id == n.id }) {
+                  s.project.nodes[i].links[p.name] = m == "None" ? nil : m
+                }
               }
             }
-          }
-        }.fixedSize().controlSize(.small)
+          }.fixedSize().controlSize(.small)
+        }
       }
       if p.choices.isEmpty {
         Slider(value: value, in: p.range, step: p.step)

@@ -100,6 +100,7 @@ package enum PatchError: Error, LocalizedError {
   }
 }
 package struct Parameter {
+  package var linkable: Bool { !["Channel", "Program", "CC Number", "Enabled"].contains(name) }
   package let name: String, range: ClosedRange<Double>, initial: Double, step: Double,
     choices: [String]
   package init(
