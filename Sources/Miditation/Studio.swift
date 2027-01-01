@@ -1,0 +1,124 @@
+import MusicEngine
+import SwiftUI
+
+final class Studio: ObservableObject {
+  let registry = Registry()
+  let midi = MIDI()
+  @Published var project = Project.demo(0) { didSet { if playing { player.update(project) } } }
+  @Published var live = Telemetry()
+  @Published var playing = false
+  @Published var names = [Int32: String]()
+  @Published var warning = ""
+  @Published var selected = 1
+  @Published var wire: Edge?
+  @Published var zoom = 0.76
+  @Published var pan = CGSize.zero
+  @Published var perform = false
+  @Published var file: URL?
+  lazy var player = Player(send: { [midi] batch in midi.send(batch) }) {
+    [weak self] snapshot, running, reason in
+    DispatchQueue.main.async {
+      guard let self else { return }
+      self.playing = running
+      self.live = snapshot
+      if let reason { self.warning = reason }
+    }
+  }
+  var node: Node? { project.nodes.first { $0.id == selected } }
+  var context: MusicEngine.Context { project.context(live.tick) }
+  var missing: Bool {
+    names[project.device] == nil || project.nodes.compactMap(\.device).contains { names[$0] == nil }
+  }
+  func scan() {
+    let current = midi.scan()
+    if current != names { names = current }
+    if missing && playing {
+      stop()
+      warning = "Disconnected. Reconnect and use Panic before playback."
+    }
+    if let error = midi.error { warning = error }
+  }
+  func play() {
+    scan()
+    guard !missing else {
+      warning = "Select an available MIDI destination"
+      return
+    }
+    warning = ""
+    playing = true
+    player.play(project)
+  }
+  func stop(_ panic: Bool = false) {
+    player.stop(project, panic: panic)
+    playing = false
+  }
+  func load(_ p: Project, url: URL? = nil) {
+    stop()
+    project = p
+    selected = p.nodes.first { $0.kind == "Harmony" }?.id ?? 0
+    wire = nil
+    file = url
+    live = Telemetry()
+    pan = .zero
+    zoom = 0.76
+    warning = ""
+  }
+  func add(_ kind: String) {
+    let id = (project.nodes.map(\.id).max() ?? 0) + 1
+    let offset = Double(id % 5) * 24
+    project.nodes.append(
+      Node(kind, id, (180 - pan.width + offset) / zoom, (130 - pan.height + offset) / zoom))
+    selected = id
+  }
+  func remove() {
+    guard let n = node, registry.category(n.kind) != .source else { return }
+    var p = project
+    p.edges.removeAll { $0.from == selected || $0.to == selected }
+    p.nodes.removeAll { $0.id == selected }
+    wire = nil
+    project = p
+    selected = p.nodes[0].id
+  }
+  func input(_ port: MusicEngine.Port, _ id: Int) {
+    var p = project
+    p.edges.removeAll { $0.to == id && $0.port == port }
+    if let w = wire {
+      guard w.port == port else {
+        warning = "Choose a matching " + w.port.rawValue + " input"
+        return
+      }
+      p.edges.append(Edge(w.from, port, id))
+    }
+    do {
+      _ = try Engine(p)
+      project = p
+      wire = nil
+      warning = ""
+    } catch { warning = error.localizedDescription }
+  }
+  func move(_ id: Int, _ delta: CGSize) {
+    guard let n = project.nodes.first(where: { $0.id == id }) else { return }
+    var p = project
+    for i in p.nodes.indices
+    where p.nodes[i].id == id || (n.group != 0 && p.nodes[i].group == n.group) {
+      p.nodes[i].x += delta.width / zoom
+      p.nodes[i].y += delta.height / zoom
+    }
+    project = p
+  }
+}
+extension Color {
+  static let mintSignal = Color(red: 0.36, green: 0.93, blue: 0.78)
+  static let panel = Color(red: 0.103, green: 0.114, blue: 0.146)
+  static let desk = Color(red: 0.059, green: 0.067, blue: 0.091)
+}
+func tintFor(_ p: MusicEngine.Port) -> Color {
+  switch p {
+  case .clock: return .orange
+  case .harmony, .chord: return .purple
+  case .notes: return .mintSignal
+  case .modulation: return .pink
+  case .rhythm: return .cyan
+  case .midi: return .blue
+  }
+}
