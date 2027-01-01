@@ -39,6 +39,16 @@ struct Scheduler {
     let end: Int
   }
   var active: [Voice] = []
+  var pedals = [Message]()
+  mutating func lift(where matches: (Message) -> Bool = { _ in true }) -> [Message] {
+    var resets = [Message]()
+    pedals.removeAll { m in
+      guard matches(m) else { return false }
+      resets.append(Message(m.device, m.source, [176 + m.channel, Int(m.bytes[1]), 0]))
+      return true
+    }
+    return resets
+  }
   var pending: [Int: [Message]] = [:]
   mutating func release(where matches: (Message) -> Bool = { _ in true }) -> [Message] {
     var off: [Message] = []
@@ -58,6 +68,10 @@ struct Scheduler {
     var out: [Message] = []
     while let v = active.first(where: { $0.end <= tick }) { out += release { $0 == v.message } }
     for m in due {
+      if m.bytes[0] >> 4 == 11 && [64, 66, 69].contains(m.bytes[1]) {
+        pedals.removeAll { $0.device == m.device && $0.bytes.prefix(2) == m.bytes.prefix(2) }
+        if m.bytes[2] >= 64 { pedals.append(m) }
+      }
       if m.duration > 0 {
         out += release { $0.device == m.device && $0.bytes.prefix(2) == m.bytes.prefix(2) }
         let voices = active.filter { $0.message.device == m.device }

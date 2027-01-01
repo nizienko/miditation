@@ -3,7 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 extension Studio {
-  func replace(_ p: Project, url: URL? = nil) {
+  func mayReplace() -> Bool {
     if dirty {
       let alert = NSAlert()
       alert.messageText = "Save changes to " + project.name + "?"
@@ -11,17 +11,21 @@ extension Studio {
       alert.addButton(withTitle: "Cancel")
       alert.addButton(withTitle: "Discard")
       switch alert.runModal() {
-      case .alertFirstButtonReturn: guard save() else { return }
-      case .alertSecondButtonReturn: return
+      case .alertFirstButtonReturn: return save()
+      case .alertSecondButtonReturn: return false
       default: break
       }
     }
-    load(p, url: url)
+    return true
+  }
+  func replace(_ p: Project) {
+    if mayReplace() { load(p) }
   }
   func open(_ url: URL) {
+    guard mayReplace() else { return }
     do {
       let p = try Project.open(Data(contentsOf: url))
-      replace(p, url: url)
+      load(p, url: url)
       remember(url)
     } catch { warning = error.localizedDescription }
   }

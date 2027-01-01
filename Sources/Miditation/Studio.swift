@@ -1,3 +1,5 @@
+import AppKit
+import Combine
 import MusicEngine
 import SwiftUI
 
@@ -75,6 +77,10 @@ final class Studio: ObservableObject {
     warning = ""
   }
   func add(_ kind: String) {
+    guard project.nodes.count < 256 else {
+      warning = "Maximum 256 blocks"
+      return
+    }
     let id = (project.nodes.map(\.id).max() ?? 0) + 1
     let offset = Double(id % 5) * 24
     project.nodes.append(

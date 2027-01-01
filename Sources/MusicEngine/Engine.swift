@@ -79,13 +79,15 @@ package final class Engine {
       p.nodes.filter { n in
         guard let prev = old.nodes.first(where: { $0.id == n.id }) else { return true }
         return prev.device != n.device || prev.values["Channel"] != n.values["Channel"]
-          || prev.values["Enabled"] != n.values["Enabled"] || prev.kind != n.kind
+          || prev.values["Enabled"] != n.values["Enabled"]
+          || prev.values["CC Number"] != n.values["CC Number"] || prev.kind != n.kind
       }.map(\.id))
     for id in changed { state[id] = nil }
     func cancel(_ m: Message) -> Bool {
       routingChanged || changed.contains(m.source) || !p.audible(m.channel)
         || p.mix[m.channel].volume == 0
     }
+    messages += scheduler.lift(where: cancel)
     messages += scheduler.release(where: cancel)
     for k in Array(scheduler.pending.keys) { scheduler.pending[k]?.removeAll(where: cancel) }
     project = p
@@ -136,11 +138,12 @@ package final class Engine {
     return scheduler.process(events, at: tick)
   }
   package func stop(panic: Bool = false) -> [Message] {
-    var events = scheduler.release()
+    var events = scheduler.lift()
+    events += scheduler.release()
     if panic {
       for d in devices.sorted() {
         for c in 0..<16 {
-          for cc in [123, 120] { events.append(Message(d, -1, [176 + c, cc, 0])) }
+          for cc in [64, 66, 69, 123, 120] { events.append(Message(d, -1, [176 + c, cc, 0])) }
         }
       }
     }

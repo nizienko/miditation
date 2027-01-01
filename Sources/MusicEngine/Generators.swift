@@ -131,7 +131,9 @@ extension Registry {
       switch f.int("Voicing") {
       case 1: pitches[1] += 12
       case 2: pitches[0] += 12
-      case 3: pitches.append(pitches[0] + 10)
+      case 3:
+        let degree = c.scale.firstIndex(of: c.root) ?? 0
+        pitches.append(c.scale[degree + 6] + 12 * f.int("Octaves"))
       default: break
       }
       pitches.sort()
@@ -182,8 +184,12 @@ extension Registry {
       if i == 0 || i == length - 1 || f.random(8) > f.macro("Tension") {
         pitch = c.chord[(abs(degree) % 3)] + 12
       }
-      while pitch > 60 + f.int("Range") { pitch -= 12 }
-      while pitch < 60 { pitch += 12 }
+      let upper = 60 + f.int("Range")
+      while pitch > upper { pitch -= 12 }
+      if pitch < 60 {
+        let options = c.scale.filter { (60...upper).contains($0) }
+        pitch = options.min { abs($0 - pitch) < abs($1 - pitch) } ?? 60
+      }
       return f.note(pitch, 36)
     }
   }

@@ -14,7 +14,7 @@ final class LiveTests: XCTestCase {
     let off = try e.update(p)
     XCTAssertFalse(off.isEmpty)
     XCTAssertTrue(off.allSatisfy { $0.device == 0 && $0.bytes[0] >> 4 == 8 })
-    XCTAssertEqual(e.stop(panic: true).count, 32)
+    XCTAssertEqual(e.stop(panic: true).count, 80)
   }
   func testTelemetry() {
     var t = Telemetry()

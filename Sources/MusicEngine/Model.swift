@@ -78,7 +78,7 @@ package struct Project: Codable {
     let pattern = [2, 2, 1, 2, 2, 2, 1]
     let start = [0, 5, 1, 2, 3, 4, 6][mode]
     var scale = [48 + key]
-    for i in 0..<13 { scale.append(scale[i] + pattern[(start + i) % 7]) }
+    for i in 0..<14 { scale.append(scale[i] + pattern[(start + i) % 7]) }
     var left = fixed ? tick % bar : tick % (progression.reduce(0) { $0 + $1.beats } * beat)
     var i = 0
     while !fixed && left >= progression[i].beats * beat {
