@@ -17,7 +17,9 @@ for arch in arm64 x86_64; do
   cp "$bin/Miditation" "dist/Miditation-$arch"
 done
 lipo -create dist/Miditation-arm64 dist/Miditation-x86_64 -output "$app/Contents/MacOS/Miditation"
-lipo "$app/Contents/MacOS/Miditation" -verify_arch arm64 x86_64
+for arch in arm64 x86_64; do
+  lipo "$app/Contents/MacOS/Miditation" -verify_arch "$arch"
+done
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
