@@ -12,6 +12,14 @@ Clock resolution is 96 ticks per quarter. Player wakes on a serial dispatch queu
 
 The macOS host scans destinations by unique ID, keeps a virtual receiver at ID zero and samples telemetry for SwiftUI. The portable Render tool and the app's MIDI exporter both run Engine without a timer. Future embedded hosts can use Engine.next and Engine.stop directly.
 
+## Conductor interactions
+
+A note generator can store one optional `interaction` with a source generator ID, mode and amount. Connections between blocks still form an acyclic signal graph. The Conductor separately compiles listener relationships and maps audible MIDI outputs back to generators. It visits upstream rules first, using sorted IDs for deterministic traversal. In a cycle a voice that has already displaced another simultaneous attack is protected for that tick.
+
+The original live-section arbitration runs before MIDI budgeting. The scheduler then combines delayed and immediate messages due on this tick. Ensemble rules process those attacks together, before voice allocation or retriggering. A discarded attack uses its existing budget reservation but cannot cut a held note. All notes and output branches of one voice share the same threshold on a given tick. CC, program changes and releases pass through unchanged.
+
+`EnsembleMemory` records the last emitted onset of each audible source, even at zero Cohesion. Complement measures its response window in meter beats. Editing unrelated blocks keeps the history, losing the source's last audible route removes it, and Cut and Stop clear it. A patch with no interactions keeps the original Groove and export behavior.
+
 ## Development record
 
 | Stage | Linux build and XCTest | Outstanding acceptance |

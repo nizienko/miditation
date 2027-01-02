@@ -53,6 +53,9 @@ def check(path, bars):
 
 
 files = sorted(Path("dist/Demos").glob("*.mid"))
-assert len(files) == 7
-for path in files:
+assert len(files) == 8
+comparison = Path("dist/Demos/Ensemble")
+dry, wet = [comparison / f"Cohesion-{percent}.mid" for percent in (0, 100)]
+assert dry.read_bytes() != wet.read_bytes()
+for path in [*files, dry, wet]:
     check(path, int(sys.argv[1]) if len(sys.argv) > 1 else 16)

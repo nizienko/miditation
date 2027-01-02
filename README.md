@@ -51,7 +51,18 @@ When stopped, Drum and Bass preview the base rhythm before probability, fills an
 
 Open **Perform** and click pads or press **1–6** to append sections before Play or while playing. Repeated presses add separate entries. **Section bars** selects 1, 2, 4 or 8 bars for keys 2–5. Each entry keeps its own length. The mint pad is playing and orange marks the next entry.
 
-**Cohesion** in Perform controls the real-time Conductor. At 0% the original live patterns play independently. At 100% simultaneous arpeggiator attacks trade places in Interlude, Breakdown and Build, with room for distinct chord tones on Build downbeats. A single arpeggiator trades with Melody during Interlude. Intermediate values keep some of the layering, repeatably for the same seed. Above 0%, live sections also align swing to the bar and retain Pad voice leading across rests. Groove remains unchanged. New projects start at 50%, older projects at 0%. Save the patch to keep the value.
+**Cohesion** in Perform controls the real-time Conductor. At 0% the original live patterns play independently. At 100% simultaneous arpeggiator attacks trade places in Interlude, Breakdown and Build, with room for distinct chord tones on Build downbeats. A single arpeggiator trades with Melody during Interlude. Intermediate values keep some of the layering, repeatably for the same seed. Above 0%, live sections also align swing to the bar and retain Pad voice leading across rests. Groove changes only for patches with explicit Conductor interactions. New projects start at 50%, older projects at 0%. Save the patch to keep the value.
+
+### Progressive Trance — Ensemble
+
+Choose **Progressive Trance — Ensemble** in Projects, route channels 1–7 to instruments, press Play and sweep **Perform → Cohesion** from 0% to 100% in Groove. Solo channels 1 and 4 together to hear the bass move from eighths to offbeats. Solo 5 and 7 together to hear the arpeggiator answer the melody. The Virtual Receiver is silent.
+
+In a note generator’s **Inspector → Conductor**, choose one other generator under **Listen to**. Select **None** to clear the rule. **Amount × Cohesion** sets its strength.
+
+- **Avoid** skips attacks that coincide with the source after swing.
+- **Complement** also leaves the first half of a meter beat after each source attack free, then boosts existing notes in the second half by up to 25% velocity. After one beat the part returns to normal. The rule respects rests and never invents triggers.
+
+Rules run in Groove, live sections and normal MIDI exports. Multiple MIDI outputs of a generator share one decision. Only audible sources count, so include the source when soloing. The seed and tick make intermediate settings repeatable.
 
 The **Queue** runs from left to right. Use the arrows to reorder entries, × to remove one or **Clear** to empty the waiting list while the current section finishes. Scroll horizontally for longer queues. A prepared sequence starts on Play. During playback each entry waits for the current section to finish and its own launch grid. After a Cut, the normal groove plays until the next bar if a full-bar section follows.
 
@@ -94,7 +105,7 @@ swift run -c release Render
 python3 scripts/check_midi.py
 ```
 
-Render writes seven JSON patches and 16-bar MIDI files to dist/Demos. The independent Python reader verifies track sizes, timing, note pairing and channel routing.
+Render writes eight JSON patches and 16-bar MIDI files to dist/Demos. The Ensemble demo defaults to 50% Cohesion. Compare the same performance at 0% and 100% in `dist/Demos/Ensemble`. The independent Python reader verifies track sizes, timing, note pairing and channel routing.
 
 See [hardware setup and acceptance](docs/Electribe.md), [architecture](docs/Architecture.md) and [implementation plan](docs/superpowers/plans/2027-01-01-miditation.md).
 

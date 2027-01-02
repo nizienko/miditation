@@ -126,7 +126,12 @@ for path in CommandLine.arguments.dropFirst() {
   report(a, project: p)
   report(b, project: p)
   try dropAnchors(p)
-  if p.beats == 4 && p.unit == 4 && p.swing == 0 {
+  if p.nodes.contains(where: { $0.interaction != nil }) {
+    // The test1 prototype predates ensemble rules. Check a repeat performance instead.
+    let repeatWet = try compare(p).1
+    precondition(repeatWet.messages.elementsEqual(b.messages, by: { $0 == $1 }))
+    print("100% replays the same Ensemble events and timing")
+  } else if p.beats == 4 && p.unit == 4 && p.swing == 0 {
     // Keep the original two-pass experiment as an independent reference for test1.
     var original = p
     original.cohesion = 0

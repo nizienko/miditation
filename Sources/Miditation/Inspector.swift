@@ -37,6 +37,11 @@ struct Inspector: View {
             }
           }
           ScopeView(s: s, n: n)
+          if s.registry.isVoice(n.kind) {
+            InteractionControl(
+              rule: node.interaction,
+              sources: s.project.nodes.filter { $0.id != n.id && s.registry.isVoice($0.kind) })
+          }
           let params = s.registry.params(n.kind)
           ForEach(params, id: \.name) { p in
             ParameterControl(
@@ -169,6 +174,60 @@ struct Inspector: View {
     }.padding(10).background(
       Color.mintSignal.opacity(active ? 0.14 : 0.03),
       in: RoundedRectangle(cornerRadius: 8))
+  }
+}
+
+private struct InteractionControl: View {
+  @Binding var rule: Interaction?
+  let sources: [Node]
+
+  private func label(_ node: Node) -> String {
+    let kind = node.kind == "Drum" && (node.values["Instrument"] ?? 0) == 0 ? "Kick" : node.kind
+    return "\(kind) #\(node.id)"
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text("CONDUCTOR").font(.caption).foregroundStyle(.secondary)
+      Picker(
+        "Listen to",
+        selection: Binding<Int?>(
+          get: { rule?.source },
+          set: { id in
+            rule = id.map {
+              Interaction(source: $0, mode: rule?.mode ?? .avoid, amount: rule?.amount ?? 1)
+            }
+          })
+      ) {
+        Text("None").tag(Int?.none)
+        ForEach(sources) { source in Text(label(source)).tag(Optional(source.id)) }
+      }
+      if let current = rule {
+        Picker(
+          "Interaction",
+          selection: Binding(
+            get: { rule?.mode ?? current.mode }, set: { rule?.mode = $0 })
+        ) {
+          ForEach(Interaction.Mode.allCases, id: \.self) { mode in Text(mode.rawValue).tag(mode) }
+        }.pickerStyle(.segmented).labelsHidden()
+        HStack {
+          Text("Amount")
+          Spacer()
+          Text(current.amount, format: .percent.precision(.fractionLength(0)))
+            .monospacedDigit().foregroundStyle(Color.mintSignal)
+        }
+        Slider(
+          value: Binding(get: { rule?.amount ?? current.amount }, set: { rule?.amount = $0 }),
+          in: 0...1, step: 0.01
+        ).accessibilityLabel("Interaction amount")
+        Text(
+          current.mode == .avoid
+            ? "Skip shared attacks. Perform → Cohesion sets the overall strength."
+            : "Leave half a beat after each attack, then accent the reply. Adjust Cohesion in Perform."
+        ).font(.caption).foregroundStyle(.secondary)
+      }
+    }
+    Divider()
   }
 }
 

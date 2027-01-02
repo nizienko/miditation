@@ -1,9 +1,10 @@
 import Foundation
 
 extension Project {
+  package static let ensembleStyle = 7
   package static let styles = [
     "Progressive Trance", "Dubstep", "Ambient", "Minimal Techno",
-    "Pocket Garage", "Clave House", "Drifting Glass",
+    "Pocket Garage", "Clave House", "Drifting Glass", "Progressive Trance — Ensemble",
   ]
   package static func demo(_ style: Int) -> Project {
     var p = Project()
@@ -117,6 +118,19 @@ extension Project {
       edit(7, ["Voicing": 6, "Note Duration": 8, "Velocity": 49])
       edit(8, ["Algorithm": 4, "Motif Length": 12, "Rate": 5, "Density": 0.56, "Range": 25])
       edit(20, ["Rate": 0.05, "Depth": 0.45])
+    case ensembleStyle:
+      // A regular pulse makes the transition from eighths to offbeats easy to hear.
+      edit(2, ["Variation": 0, "Fill Probability": 0])
+      edit(5, ["Rhythm": 11, "Syncopation": 0, "Octave Variation": 0])
+      edit(6, ["Rate": 2, "Velocity": 76])
+      edit(8, ["Rate": 1, "Density": 0.55, "Velocity": 106])
+      for i in p.nodes.indices {
+        switch p.nodes[i].id {
+        case 5: p.nodes[i].interaction = Interaction(source: 2, mode: .avoid)
+        case 6: p.nodes[i].interaction = Interaction(source: 8, mode: .complement)
+        default: break
+        }
+      }
     default: break
     }
     return p

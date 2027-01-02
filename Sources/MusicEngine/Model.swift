@@ -32,11 +32,29 @@ package enum Port: String, Codable, CaseIterable {
 package enum Category: String, CaseIterable {
   case source, generator, processor, modulator, output
 }
+package struct Interaction: Codable, Equatable {
+  package enum Mode: String, Codable, CaseIterable {
+    case avoid = "Avoid"
+    case complement = "Complement"
+  }
+
+  package var source: Int
+  package var mode: Mode
+  package var amount: Double
+
+  package init(source: Int, mode: Mode, amount: Double = 1) {
+    self.source = source
+    self.mode = mode
+    self.amount = amount
+  }
+}
+
 package struct Node: Codable, Identifiable {
   package var id: Int
   package var kind: String
   package var x, y: Double
   package var group = 0
+  package var interaction: Interaction?
   package var device: Int32?
   package var values: [String: Double] = [:]
   // Reuse the original MIDI Output setting, including patches that omit it.

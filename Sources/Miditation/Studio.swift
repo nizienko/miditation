@@ -172,6 +172,9 @@ import SwiftUI
     var p = project
     p.edges.removeAll { $0.from == selected || $0.to == selected }
     p.nodes.removeAll { $0.id == selected }
+    for i in p.nodes.indices where p.nodes[i].interaction?.source == selected {
+      p.nodes[i].interaction = nil
+    }
     wire = nil
     project = p
     selected = p.nodes[0].id

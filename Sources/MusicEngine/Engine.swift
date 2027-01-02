@@ -25,6 +25,13 @@ extension Registry {
       else { throw PatchError.invalid("Invalid block or parameter: " + n.kind) }
       map[n.id] = b
     }
+    for node in p.nodes {
+      guard let rule = node.interaction else { continue }
+      guard isVoice(node.kind), rule.source != node.id,
+        map[rule.source]?.category == .generator, map[rule.source]?.outputs.contains(.notes) == true,
+        (0...1).contains(rule.amount)
+      else { throw PatchError.invalid("Invalid Conductor interaction") }
+    }
     var used = [Int: Set<Port>]()
     var consumers = [Int: [Edge]]()
     for e in p.edges {
@@ -105,6 +112,7 @@ package final class Engine {
   package private(set) var performance = Performance()
   private var liveMode = LiveMode.groove
   private var conductor: Conductor
+  private var memory = EnsembleMemory()
   var budgets = [Int32: Budget]()
   package private(set) var tick = 0, seconds = 0.0, project: Project
   // The project holds the requested settings. Only the transport advances this snapshot.
@@ -132,6 +140,7 @@ package final class Engine {
 
   private func refreshRoutes() {
     conductor = Conductor(order, inputs: incoming, disabled: disabledNodes, project: project)
+    memory.retain(conductor.ensemble.sources)
   }
 
   func setCohesion(_ amount: Double) {
@@ -223,6 +232,7 @@ package final class Engine {
     guard mode != liveMode else { return [] }
     liveMode = mode
     if mode == .cut {
+      memory = EnsembleMemory()
       // Rearticulate sustained chords and pedal CCs when notes resume.
       for item in order where item.node.kind == "Pad" {
         if project.cohesion > 0 {
@@ -304,7 +314,12 @@ package final class Engine {
       tick += 1
       seconds += project.interval
     }
-    return releases + scheduler.process(events, at: tick)
+    let ensemble = conductor.ensemble
+    let emitted = scheduler.process(events, at: tick) { due in
+      ensemble.resolve(&due, at: tick, project: project, memory: memory)
+    }
+    memory.observe(emitted, at: tick, ensemble: ensemble)
+    return releases + emitted
   }
   package func stop(panic: Bool = false) -> [Message] {
     var events = scheduler.lift()
@@ -324,6 +339,7 @@ package final class Engine {
     refreshRoutes()
     seconds = 0
     scheduler = Scheduler()
+    memory = EnsembleMemory()
     budgets = [:]
     state = [:]
     activity = [:]

@@ -1,8 +1,9 @@
 import Foundation
 
-// Compile audible melodic routes only when the graph, mixer or effective power changes.
+// Compile audible note routes only when the graph, mixer or effective power changes.
 // A voice belongs to the generator, even if it feeds several devices via Transpose.
 struct Conductor {
+  let ensemble: Ensemble
   private var rankByOutput = [Int: Int]()
   private var alternate = Set<Int>()
   private var arpCount = 0
@@ -12,22 +13,23 @@ struct Conductor {
     var upstream = [Int: Int]()
     var routes = [Int: Int]()
     var arps = Set<Int>()
+    var melodies = Set<Int>()
     for item in order where !disabled.contains(item.node.id) {
       let node = item.node
       let edges = inputs[node.id] ?? []
       switch node.kind {
-      case "Arpeggiator", "Melody":
-        let harmony: Port = node.kind == "Arpeggiator" ? .chord : .harmony
-        guard
-          [Port.clock, harmony].allSatisfy({ port in
-            edges.contains { $0.port == port && !disabled.contains($0.from) }
-          })
-        else { continue }
+      case "Drum", "Bass", "Pad", "Arpeggiator", "Melody":
+        let required = item.block.inputs.filter { $0 == .clock || $0 == .harmony || $0 == .chord }
+        guard required.allSatisfy({ port in
+          edges.contains { $0.port == port && !disabled.contains($0.from) }
+        }) else { continue }
         if node.kind == "Arpeggiator" {
           guard item.values["Probability"] != 0 || item.target?.name == "Probability" else {
             continue
           }
           arps.insert(node.id)
+        } else if node.kind == "Melody" {
+          melodies.insert(node.id)
         }
         upstream[node.id] = node.id
       case "Transpose", "MIDI Output":
@@ -46,12 +48,13 @@ struct Conductor {
       default: break
       }
     }
+    ensemble = Ensemble(routes: routes, project: project)
     let audible = Set(routes.values)
     var voices = audible.intersection(arps).sorted()
     arpCount = voices.count
     for (index, id) in voices.enumerated() where index % 2 == 1 { alternate.insert(id) }
     // With only one arp, let Melody take the call during Interlude.
-    if arpCount == 1, let melody = audible.subtracting(arps).min() { voices.append(melody) }
+    if arpCount == 1, let melody = audible.intersection(melodies).min() { voices.append(melody) }
     voiceCount = voices.count
     let ranks = Dictionary(uniqueKeysWithValues: voices.enumerated().map { ($1, $0) })
     rankByOutput = routes.compactMapValues { ranks[$0] }

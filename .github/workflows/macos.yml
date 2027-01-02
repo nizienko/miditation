@@ -70,5 +70,5 @@ jobs:
             --title "Miditation ${GITHUB_REF_NAME#v}" \
             --notes "Download **Miditation-macOS.zip** for macOS 14 or newer (Apple Silicon and Intel). The app is ad-hoc signed and has no Apple notarization. See the [setup guide](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/README.md#run-on-a-mac) for first launch and MIDI routing.
 
-          **Miditation-Demos.zip** contains seven JSON patches and their MIDI exports." \
+          **Miditation-Demos.zip** contains eight JSON patches and their MIDI exports." \
             Miditation-macOS.zip Miditation-Demos.zip SHA256SUMS

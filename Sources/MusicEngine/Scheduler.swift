@@ -64,11 +64,14 @@ struct Scheduler {
     for tick in Array(pending.keys) { pending[tick]?.removeAll(where: matches) }
     return release(where: matches)
   }
-  mutating func process(_ input: [Message], at tick: Int) -> [Message] {
+  mutating func process(
+    _ input: [Message], at tick: Int, arrange: (inout [Message]) -> Void = { _ in }
+  ) -> [Message] {
     var due = pending.removeValue(forKey: tick) ?? []
     for m in input {
       if m.delay > 0 { pending[tick + m.delay, default: []].append(m) } else { due.append(m) }
     }
+    arrange(&due)
     var out: [Message] = []
     while let v = active.first(where: { $0.end <= tick }) { out += release { $0 == v.message } }
     for m in due {

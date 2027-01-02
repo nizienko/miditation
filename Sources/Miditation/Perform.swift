@@ -29,7 +29,7 @@ struct Perform: View {
             in: 0...1
           ).accessibilityLabel("Cohesion")
         }
-        .help("0% bypasses Conductor. Raise to share attacks in Interlude, Breakdown and Build.")
+        .help("0% bypasses Conductor. Raise to apply Avoid and Complement, and share leads in live sections.")
       }
       ScrollView {
         ForEach(0..<16, id: \.self) { i in

@@ -51,6 +51,9 @@ package struct Registry {
   package func inputs(_ k: String) -> [Port] { blocks[k]!.inputs }
   package func outputs(_ k: String) -> [Port] { blocks[k]!.outputs }
   package func params(_ k: String) -> [Parameter] { blocks[k]!.params }
+  package func isVoice(_ kind: String) -> Bool {
+    blocks[kind]?.category == .generator && blocks[kind]?.outputs.contains(.notes) == true
+  }
   package var kinds: [String] { blocks.keys.sorted() }
   package init() {
     generators()
